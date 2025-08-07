@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "594271674498",
+    "project_id": "stajprojem-77950",
+    "storage_bucket": "stajprojem-77950.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:594271674498:android:f3bd7c580297fd7b11949b",
+        "android_client_info": {
+          "package_name": "com.example.stajprojem"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAhGuL-sq1KyTUfr3lf0c8xhJXwt8kmuwQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
