@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:stajprojem/anasayfa.dart';
 import 'firebase_options.dart';
+import 'package:provider/provider.dart';
+import 'package:stajprojem/session.dart';
+import 'package:stajprojem/app_theme.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -9,7 +12,12 @@ void main() async {
     options:
         DefaultFirebaseOptions.currentPlatform, // Bu satır kesinlikle olmalı!
   );
-  runApp(const MyApp());
+  runApp(
+    ChangeNotifierProvider(
+      create: (_) => Session(initialRole: UserRole.teacher), // DEMO: öğretmen
+      child: const MyApp(),
+    ),
+  );
 }
 
 class MyApp extends StatelessWidget {

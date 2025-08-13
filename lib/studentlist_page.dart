@@ -1,32 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:stajprojem/student.dart';
 import 'package:stajprojem/student_detail_page.dart';
-
-// DEMO: Burayı gerçek profil durumuna göre yönet
-const bool kCurrentRoleIsTeacher = true;
-
-class Student {
-  final String id;
-  final String name;
-  final String studentNo;
-  final String className;
-  final String parentName;
-  final String parentPhone;
-  final String email;
-  final double attendancePercent;
-  final String? photoUrl;
-
-  const Student({
-    required this.id,
-    required this.name,
-    required this.studentNo,
-    required this.className,
-    required this.parentName,
-    required this.parentPhone,
-    required this.email,
-    required this.attendancePercent,
-    this.photoUrl,
-  });
-}
 
 class StudentListPage extends StatefulWidget {
   const StudentListPage({super.key});
@@ -71,118 +45,108 @@ class _StudentListPageState extends State<StudentListPage> {
         list.sort((a, b) => b.studentNo.compareTo(a.studentNo));
         break;
     }
-
     setState(() => _filtered = list);
-  }
-
-  Future<void> _fakeRefresh() async {
-    await Future.delayed(const Duration(milliseconds: 500));
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text("Liste güncel.")),
-    );
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: Colors.grey.shade100,
       appBar: AppBar(
-        title: const Text("Öğrenci Listesi"),
+        elevation: 0,
+        centerTitle: true,
+        backgroundColor: const Color(0xFF78A76D),
+        title: const Text(
+          "Öğrenci Listesi",
+          style: TextStyle(fontWeight: FontWeight.bold),
+        ),
         actions: [
           PopupMenuButton<String>(
+            icon: const Icon(Icons.sort),
             initialValue: _sort,
             onSelected: (v) {
               _sort = v;
               _applyFilterAndSort();
             },
-            itemBuilder: (ctx) => const [
+            itemBuilder: (_) => const [
               PopupMenuItem(value: "name_asc", child: Text("Ada göre (A→Z)")),
               PopupMenuItem(value: "name_desc", child: Text("Ada göre (Z→A)")),
-              PopupMenuItem(
-                  value: "no_asc", child: Text("Numaraya göre (Artan)")),
-              PopupMenuItem(
-                  value: "no_desc", child: Text("Numaraya göre (Azalan)")),
+              PopupMenuItem(value: "no_asc", child: Text("Numara (Artan)")),
+              PopupMenuItem(value: "no_desc", child: Text("Numara (Azalan)")),
             ],
-            icon: const Icon(Icons.sort),
-            tooltip: "Sırala",
-          ),
+          )
         ],
       ),
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
             child: TextField(
               decoration: InputDecoration(
-                hintText: "İsim, numara veya sınıf...",
+                hintText: "İsim / numara / sınıf...",
                 prefixIcon: const Icon(Icons.search),
+                filled: true,
+                fillColor: Colors.white,
+                contentPadding: const EdgeInsets.symmetric(vertical: 0),
                 border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(24),
+                  borderSide: BorderSide.none,
                 ),
-                contentPadding:
-                    const EdgeInsets.symmetric(vertical: 0, horizontal: 12),
               ),
-              onChanged: (val) {
-                _query = val;
+              onChanged: (v) {
+                _query = v;
                 _applyFilterAndSort();
               },
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16.0),
-            child: Row(
-              children: [
-                Text("Toplam: ${_filtered.length} öğrenci",
-                    style: TextStyle(color: Colors.grey.shade700)),
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
           Expanded(
-            child: RefreshIndicator(
-              onRefresh: _fakeRefresh,
-              child: ListView.separated(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-                itemCount: _filtered.length,
-                separatorBuilder: (_, __) => const SizedBox(height: 8),
-                itemBuilder: (ctx, i) {
-                  final s = _filtered[i];
-                  final heroTag = "student-avatar-${s.id}";
-                  return Card(
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12)),
-                    child: ListTile(
-                      leading: Hero(
-                        tag: heroTag,
-                        child: CircleAvatar(
-                          backgroundColor: Colors.orange.shade100,
-                          child: Text(
-                            s.name.isNotEmpty ? s.name[0] : "?",
-                            style: const TextStyle(fontWeight: FontWeight.bold),
-                          ),
+            child: ListView.separated(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+              itemCount: _filtered.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 8),
+              itemBuilder: (_, i) {
+                final s = _filtered[i];
+                final heroTag = "student-avatar-${s.id}";
+                return Card(
+                  elevation: 2,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: ListTile(
+                    contentPadding:
+                        const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
+                    leading: Hero(
+                      tag: heroTag,
+                      child: CircleAvatar(
+                        radius: 24,
+                        backgroundColor: Colors.deepPurple.shade200,
+                        child: Text(
+                          s.name[0],
+                          style: const TextStyle(
+                              fontSize: 20, fontWeight: FontWeight.bold),
                         ),
                       ),
-                      title: Text(s.name,
-                          style: const TextStyle(fontWeight: FontWeight.w600)),
-                      subtitle: Text("${s.className}  •  No: ${s.studentNo}"),
-                      trailing: const Icon(Icons.arrow_forward_ios, size: 16),
-                      onTap: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => StudentDetailPage(
-                              student: s,
-                              heroTag: heroTag,
-                              isTeacher: kCurrentRoleIsTeacher, // 🔸 kritik
-                            ),
-                          ),
-                        );
-                      },
                     ),
-                  );
-                },
-              ),
+                    title: Text(
+                      s.name,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    subtitle: Text("${s.className} • No: ${s.studentNo}"),
+                    trailing: const Icon(Icons.arrow_forward_ios, size: 18),
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => StudentDetailPage(
+                            student: s,
+                            heroTag: heroTag,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                );
+              },
             ),
           ),
         ],
@@ -191,7 +155,7 @@ class _StudentListPageState extends State<StudentListPage> {
   }
 }
 
-// Mock veri
+// Demo veriler
 const List<Student> _mockStudents = [
   Student(
     id: "1",

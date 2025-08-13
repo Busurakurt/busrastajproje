@@ -1,12 +1,22 @@
+// lib/student_detail_page.dart
 import 'package:flutter/material.dart';
-import 'package:stajprojem/studentlist_page.dart';
+import 'package:provider/provider.dart';
+import 'package:stajprojem/student.dart';
+import 'package:stajprojem/session.dart';
 
+/// ---- Devam bilgisi için küçük model (tuple yerine) ----
+class AttendanceInfo {
+  int attended; // katıldığı ders
+  int total; // toplam ders
+  AttendanceInfo({required this.attended, required this.total});
+}
+
+/// ---- In-memory store'lar ----
 class DevelopmentEntry {
   DateTime date;
   String title;
   String note;
-  int? score; // 0–100 opsiyonel
-
+  int? score; // 0–100
   DevelopmentEntry({
     required this.date,
     required this.title,
@@ -15,12 +25,24 @@ class DevelopmentEntry {
   });
 }
 
-// Basit bir runtime store (in-memory)
 class DevelopmentStore {
   static final Map<String, List<DevelopmentEntry>> _data = {};
+  static List<DevelopmentEntry> forStudent(String id) =>
+      _data[id] ??= <DevelopmentEntry>[];
+}
 
-  static List<DevelopmentEntry> forStudent(String studentId) =>
-      _data[studentId] ??= <DevelopmentEntry>[];
+// ÖğrenciId -> AttendanceInfo
+class AttendanceLessonsStore {
+  static final Map<String, AttendanceInfo> _data = {};
+
+  static AttendanceInfo? get(String id) => _data[id];
+
+  static void set(String id, int attended, int total) {
+    if (total < 0) total = 0;
+    if (attended < 0) attended = 0;
+    if (attended > total) attended = total;
+    _data[id] = AttendanceInfo(attended: attended, total: total);
+  }
 }
 
 class StudentDetailPage extends StatefulWidget {
@@ -28,12 +50,10 @@ class StudentDetailPage extends StatefulWidget {
     super.key,
     required this.student,
     required this.heroTag,
-    required this.isTeacher,
   });
 
   final Student student;
   final String heroTag;
-  final bool isTeacher;
 
   @override
   State<StudentDetailPage> createState() => _StudentDetailPageState();
@@ -42,12 +62,20 @@ class StudentDetailPage extends StatefulWidget {
 class _StudentDetailPageState extends State<StudentDetailPage> {
   late List<DevelopmentEntry> _devs;
 
+  late int _attended; // katıldığı ders
+  late int _total; // toplam ders
+
+  // Renk paleti (Anasayfa ile uyumlu)
+  static const _green = Color(0xFF78A76D);
+  static const _purple = Color(0xFF7E57C2);
+  static const _pageBg = Color(0xFFF6F7FB);
+
   @override
   void initState() {
     super.initState();
-    _devs = DevelopmentStore.forStudent(widget.student.id);
 
-    // DEMO: ilk girişte boşsa örnek 1 kayıt ekleyelim (istemezsen kaldır)
+    // --- Gelişim kayıtlarını al / demo örnek ekle ---
+    _devs = DevelopmentStore.forStudent(widget.student.id);
     if (_devs.isEmpty) {
       _devs.add(
         DevelopmentEntry(
@@ -58,40 +86,119 @@ class _StudentDetailPageState extends State<StudentDetailPage> {
         ),
       );
     }
+
+    // --- Devam bilgisi: varsa store'dan, yoksa yüzdeden approx başlat ---
+    final exist = AttendanceLessonsStore.get(widget.student.id);
+    if (exist != null) {
+      _attended = exist.attended;
+      _total = exist.total;
+    } else {
+      const defTotal = 100; // ilk kurulum varsayımı
+      _attended = (widget.student.attendancePercent * defTotal).round();
+      _total = defTotal;
+      AttendanceLessonsStore.set(widget.student.id, _attended, _total);
+    }
   }
 
+  // --------- Gelişim CRUD ---------
   Future<void> _addOrEditDev({DevelopmentEntry? editing, int? index}) async {
-    final result = await showDialog<DevelopmentEntry>(
+    final res = await showDialog<DevelopmentEntry>(
       context: context,
       builder: (_) => _DevelopmentDialog(entry: editing),
     );
-    if (result == null) return;
+    if (res == null) return;
 
     setState(() {
       if (editing == null) {
-        _devs.add(result);
+        _devs.add(res);
       } else {
-        _devs[index!] = result;
+        _devs[index!] = res;
       }
     });
   }
 
-  void _deleteDev(int index) {
-    setState(() => _devs.removeAt(index));
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text("Gelişim kaydı silindi.")),
+  void _deleteDev(int i) {
+    setState(() => _devs.removeAt(i));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text("Gelişim kaydı silindi.")));
+  }
+
+  // --------- Devam düzenleme (yalnız öğretmen) ---------
+  void _editAttendance() {
+    int tmpTotal = _total;
+    int tmpAbsent = (_total - _attended).clamp(0, _total);
+
+    final totalCtrl = TextEditingController(text: tmpTotal.toString());
+    final absentCtrl = TextEditingController(text: tmpAbsent.toString());
+
+    showDialog(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text("Devam Durumu (Ders)"),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: totalCtrl,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: "Toplam Ders"),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: absentCtrl,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: "Devamsız Ders"),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text("Vazgeç")),
+          ElevatedButton(
+            onPressed: () {
+              tmpTotal = int.tryParse(totalCtrl.text) ?? tmpTotal;
+              tmpAbsent = int.tryParse(absentCtrl.text) ?? tmpAbsent;
+
+              if (tmpTotal < 0) tmpTotal = 0;
+              if (tmpAbsent < 0) tmpAbsent = 0;
+              if (tmpAbsent > tmpTotal) tmpAbsent = tmpTotal;
+
+              setState(() {
+                _total = tmpTotal;
+                _attended = _total - tmpAbsent;
+                AttendanceLessonsStore.set(
+                    widget.student.id, _attended, _total);
+              });
+              Navigator.pop(context);
+            },
+            child: const Text("Kaydet"),
+          ),
+        ],
+      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final attendancePct =
-        (widget.student.attendancePercent * 100).toStringAsFixed(0);
+    final isTeacher = context.watch<Session>().isTeacher;
+    final absent = (_total - _attended).clamp(0, _total);
+    final percent = _total > 0 ? (100 * _attended / _total) : 0.0;
 
     return Scaffold(
-      appBar: AppBar(title: const Text("Öğrenci Detayı")),
-      floatingActionButton: widget.isTeacher
+      backgroundColor: _pageBg,
+      appBar: AppBar(
+        backgroundColor: _green,
+        elevation: 0,
+        title: const Text(
+          "Öğrenci Detayı",
+          style: TextStyle(fontWeight: FontWeight.w700),
+        ),
+        centerTitle: true,
+      ),
+      floatingActionButton: isTeacher
           ? FloatingActionButton.extended(
+              backgroundColor: _purple,
               onPressed: () => _addOrEditDev(),
               icon: const Icon(Icons.add),
               label: const Text("Gelişim Ekle"),
@@ -100,101 +207,116 @@ class _StudentDetailPageState extends State<StudentDetailPage> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          // Üst kart
-          Card(
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          // Kimlik kartı
+          _SoftCard(
+            child: ListTile(
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              leading: Hero(
+                tag: widget.heroTag,
+                child: CircleAvatar(
+                  radius: 26,
+                  backgroundColor: _green.withOpacity(.2),
+                  child: Text(
+                    widget.student.name[0],
+                    style: const TextStyle(
+                        fontSize: 20, fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ),
+              title: Text(
+                widget.student.name,
+                style:
+                    const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+              ),
+              subtitle: Text(
+                "${widget.student.className} • No: ${widget.student.studentNo}",
+                style: TextStyle(color: Colors.grey.shade700),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // Devam kartı
+          _SoftCard(
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Row(
                 children: [
-                  Hero(
-                    tag: widget.heroTag,
-                    child: CircleAvatar(
-                      radius: 34,
-                      backgroundColor: Colors.orange.shade100,
-                      child: Text(
-                        widget.student.name.isNotEmpty
-                            ? widget.student.name[0]
-                            : "?",
-                        style: const TextStyle(
-                            fontSize: 24, fontWeight: FontWeight.bold),
-                      ),
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: _green.withOpacity(.15),
+                      borderRadius: BorderRadius.circular(12),
                     ),
+                    child: const Icon(Icons.schedule, color: Colors.black87),
                   ),
-                  const SizedBox(width: 16),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(widget.student.name,
-                            style: const TextStyle(
-                                fontSize: 18, fontWeight: FontWeight.w700)),
-                        const SizedBox(height: 4),
+                        const Text("Devam Durumu",
+                            style: TextStyle(
+                                fontSize: 16, fontWeight: FontWeight.w700)),
+                        const SizedBox(height: 6),
+                        Text("$_attended / $_total ders  (Devamsız: $absent)"),
+                        const SizedBox(height: 10),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: LinearProgressIndicator(
+                            value: _total > 0 ? _attended / _total : 0,
+                            minHeight: 10,
+                            backgroundColor: _green.withOpacity(.15),
+                            valueColor:
+                                const AlwaysStoppedAnimation<Color>(_green),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
                         Text(
-                            "${widget.student.className}  •  No: ${widget.student.studentNo}",
-                            style: TextStyle(color: Colors.grey.shade700)),
+                          "%${percent.toStringAsFixed(1)} devam",
+                          style: TextStyle(color: Colors.grey.shade700),
+                        ),
                       ],
                     ),
                   ),
+                  if (isTeacher)
+                    IconButton(
+                      tooltip: "Devam/Ders Düzenle",
+                      icon: const Icon(Icons.edit),
+                      color: _green,
+                      onPressed: _editAttendance,
+                    ),
                 ],
               ),
             ),
           ),
-
           const SizedBox(height: 12),
 
-          // Devam durumu
-          Card(
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text("Devam Durumu",
-                        style: TextStyle(
-                            fontSize: 16, fontWeight: FontWeight.w700)),
-                    const SizedBox(height: 8),
-                    LinearProgressIndicator(
-                      value: widget.student.attendancePercent,
-                      minHeight: 10,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    const SizedBox(height: 8),
-                    Text("%$attendancePct devam",
-                        style: TextStyle(color: Colors.grey.shade700)),
-                  ]),
-            ),
-          ),
-
-          const SizedBox(height: 12),
-
-          // İletişim bilgileri
-          Card(
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          // İletişim
+          _SoftCard(
             child: Column(
               children: [
                 ListTile(
-                  leading: const Icon(Icons.email),
+                  leading: Icon(Icons.email, color: _purple),
                   title: const Text("E-posta"),
                   subtitle: Text(widget.student.email),
                 ),
                 const Divider(height: 0),
                 ListTile(
-                  leading: const Icon(Icons.person),
+                  leading: Icon(Icons.person, color: _purple),
                   title: const Text("Veli"),
                   subtitle: Text(widget.student.parentName),
                 ),
                 const Divider(height: 0),
                 ListTile(
-                  leading: const Icon(Icons.call),
+                  leading: Icon(Icons.call, color: _purple),
                   title: const Text("Veli Telefon"),
                   subtitle: Text(widget.student.parentPhone),
                   trailing: IconButton(
                     icon: const Icon(Icons.copy),
+                    color: _purple,
                     onPressed: () {
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
@@ -206,22 +328,27 @@ class _StudentDetailPageState extends State<StudentDetailPage> {
               ],
             ),
           ),
-
           const SizedBox(height: 12),
 
-          // 🔸 Öğrenci Gelişimi — herkes görür, sadece öğretmen düzenler
-          Card(
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          // Öğrenci Gelişimi
+          _SoftCard(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text("Öğrenci Gelişimi",
-                      style:
-                          TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 8),
+                  Row(
+                    children: const [
+                      Icon(Icons.trending_up, size: 20),
+                      SizedBox(width: 8),
+                      Text(
+                        "Öğrenci Gelişimi",
+                        style: TextStyle(
+                            fontSize: 16, fontWeight: FontWeight.w700),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
                   if (_devs.isEmpty)
                     Text("Henüz gelişim kaydı yok.",
                         style: TextStyle(color: Colors.grey.shade700)),
@@ -231,11 +358,12 @@ class _StudentDetailPageState extends State<StudentDetailPage> {
                       final dateStr =
                           "${d.date.day.toString().padLeft(2, '0')}.${d.date.month.toString().padLeft(2, '0')}.${d.date.year}";
                       return Padding(
-                        padding: const EdgeInsets.only(bottom: 8.0),
+                        padding: const EdgeInsets.only(bottom: 10),
                         child: Container(
                           decoration: BoxDecoration(
-                            color: Colors.orange.shade50,
-                            borderRadius: BorderRadius.circular(12),
+                            color: _purple.withOpacity(.06),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: _purple.withOpacity(.15)),
                           ),
                           child: ListTile(
                             contentPadding: const EdgeInsets.symmetric(
@@ -264,13 +392,15 @@ class _StudentDetailPageState extends State<StudentDetailPage> {
                                       color: Colors.white,
                                       borderRadius: BorderRadius.circular(999),
                                       border: Border.all(
-                                          color: Colors.orange.shade200),
+                                          color: _purple.withOpacity(.4)),
                                     ),
-                                    child: Text("%${d.score}",
-                                        style: const TextStyle(
-                                            fontWeight: FontWeight.w600)),
+                                    child: Text(
+                                      "%${d.score}",
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.w600),
+                                    ),
                                   ),
-                                if (widget.isTeacher)
+                                if (isTeacher)
                                   PopupMenuButton<String>(
                                     onSelected: (val) {
                                       if (val == "edit") {
@@ -297,43 +427,13 @@ class _StudentDetailPageState extends State<StudentDetailPage> {
               ),
             ),
           ),
-
-          const SizedBox(height: 12),
-
-          // Hızlı işlemler (örnek)
-          Row(
-            children: [
-              Expanded(
-                child: FilledButton.icon(
-                  onPressed: () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text("Notlar sayfası yakında.")),
-                    );
-                  },
-                  icon: const Icon(Icons.grade),
-                  label: const Text("Notlar"),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text("Mesajlaşma yakında.")),
-                    );
-                  },
-                  icon: const Icon(Icons.chat_bubble_outline),
-                  label: const Text("Veliye Mesaj"),
-                ),
-              ),
-            ],
-          ),
         ],
       ),
     );
   }
 }
 
+/// ---- Gelişim girdi dialog'u ----
 class _DevelopmentDialog extends StatefulWidget {
   const _DevelopmentDialog({this.entry});
   final DevelopmentEntry? entry;
@@ -346,7 +446,10 @@ class _DevelopmentDialogState extends State<_DevelopmentDialog> {
   late DateTime _date;
   final _titleCtrl = TextEditingController();
   final _noteCtrl = TextEditingController();
-  double? _score; // 0–100
+  double? _score;
+
+  static const _green = Color(0xFF78A76D);
+  static const _purple = Color(0xFF7E57C2);
 
   @override
   void initState() {
@@ -401,27 +504,45 @@ class _DevelopmentDialogState extends State<_DevelopmentDialog> {
     final isEditing = widget.entry != null;
 
     return AlertDialog(
-      title: Text(isEditing ? "Gelişimi Düzenle" : "Gelişim Ekle"),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      title: Text(
+        isEditing ? "Gelişimi Düzenle" : "Gelişim Ekle",
+        style: const TextStyle(fontWeight: FontWeight.w700),
+      ),
       content: SingleChildScrollView(
         child: Column(
           children: [
             TextField(
               controller: _titleCtrl,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: "Başlık",
                 hintText: "Örn: Fen performansı",
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: _purple),
+                ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
               ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             TextField(
               controller: _noteCtrl,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: "Açıklama",
                 hintText: "Gözlem ve notlarını yaz",
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: _purple),
+                ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
               ),
               maxLines: 3,
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             Row(
               children: [
                 Text("Tarih: $dateStr"),
@@ -433,7 +554,7 @@ class _DevelopmentDialogState extends State<_DevelopmentDialog> {
                 ),
               ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             Row(
               children: [
                 const Text("Puan (opsiyonel)"),
@@ -443,14 +564,15 @@ class _DevelopmentDialogState extends State<_DevelopmentDialog> {
                     value: (_score ?? 80),
                     min: 0,
                     max: 100,
+                    divisions: 100,
                     label: ((_score ?? 80).round()).toString(),
+                    activeColor: _purple,
                     onChanged: (v) => setState(() => _score = v),
                   ),
                 ),
-                Container(
+                SizedBox(
                   width: 44,
-                  alignment: Alignment.center,
-                  child: Text("${(_score ?? 80).round()}"),
+                  child: Center(child: Text("${(_score ?? 80).round()}")),
                 )
               ],
             ),
@@ -462,8 +584,35 @@ class _DevelopmentDialogState extends State<_DevelopmentDialog> {
             onPressed: () => Navigator.pop(context),
             child: const Text("Vazgeç")),
         ElevatedButton(
-            onPressed: _submit, child: Text(isEditing ? "Kaydet" : "Ekle")),
+          style: ElevatedButton.styleFrom(backgroundColor: _green),
+          onPressed: _submit,
+          child: Text(isEditing ? "Kaydet" : "Ekle"),
+        ),
       ],
+    );
+  }
+}
+
+/// Küçük yardımcı: yumuşak kart görünümü (tüm kartlarda aynı stil)
+class _SoftCard extends StatelessWidget {
+  const _SoftCard({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x14000000),
+            blurRadius: 16,
+            offset: Offset(0, 8),
+          ),
+        ],
+      ),
+      child: child,
     );
   }
 }
