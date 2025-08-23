@@ -43,9 +43,10 @@ class _CalendarPageState extends State<CalendarPage> {
       text: isEditing ? _getEventsForDay(day)[index!] : "",
     );
 
-    final result = await showDialog<String>(
+    final String? result = await showDialog<String>(
       context: context,
-      builder: (_) => AlertDialog(
+      barrierDismissible: true, // dışarı tıklayınca kapanır
+      builder: (dialogContext) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Text(isEditing ? "Etkinliği Düzenle" : "Etkinlik Ekle"),
         content: TextField(
@@ -59,17 +60,22 @@ class _CalendarPageState extends State<CalendarPage> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.of(dialogContext).pop(null), // Vazgeç
             child: const Text("Vazgeç"),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: kGreen),
-            onPressed: () => Navigator.pop(context, controller.text.trim()),
+            onPressed: () {
+              final text = controller.text.trim();
+              Navigator.of(dialogContext).pop(text.isEmpty ? null : text);
+            },
             child: Text(isEditing ? "Kaydet" : "Ekle"),
           ),
         ],
       ),
     );
+
+    controller.dispose(); // dialog kapandıktan sonra controller'ı serbest bırak
 
     if (result == null || result.isEmpty) return;
 
@@ -147,8 +153,6 @@ class _CalendarPageState extends State<CalendarPage> {
                 titleTextStyle: const TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.bold,
-                  // başlık rengi varsayılan kalsın; çok yeşil olmasın istersen:
-                  // color: kGreen,
                 ),
                 leftChevronIcon: const Icon(Icons.chevron_left),
                 rightChevronIcon: const Icon(Icons.chevron_right),
@@ -176,7 +180,6 @@ class _CalendarPageState extends State<CalendarPage> {
               calendarBuilders: CalendarBuilders(
                 markerBuilder: (context, _day, events) {
                   if (events.isEmpty) return const SizedBox.shrink();
-                  // Positioned yerine Align kullanarak parent-data hatasını önlüyoruz
                   return Align(
                     alignment: Alignment.bottomCenter,
                     child: Padding(

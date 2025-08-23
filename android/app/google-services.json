@@ -12,7 +12,20 @@
           "package_name": "com.example.stajprojem"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "594271674498-2mr9hitop914voh20q5pntt7400mkg8i.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.stajprojem",
+            "certificate_hash": "6c8e572755c35b4afe5cbe098f974e4f45e3da5e"
+          }
+        },
+        {
+          "client_id": "594271674498-35t0kuf82e891g4ligdb0njqbl42t4nr.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyAhGuL-sq1KyTUfr3lf0c8xhJXwt8kmuwQ"
@@ -20,7 +33,19 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "594271674498-35t0kuf82e891g4ligdb0njqbl42t4nr.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "594271674498-i28jc19hb36va0u1o2597a85a96tl5dc.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.example.stajprojem"
+              }
+            }
+          ]
         }
       }
     }
