@@ -7,7 +7,6 @@ class Student {
   final String parentPhone;
   final String email;
   final double attendancePercent; // 0.0–1.0 (eski verin için)
-  final String? photoUrl;
 
   const Student({
     required this.id,
@@ -18,6 +17,5 @@ class Student {
     required this.parentPhone,
     required this.email,
     required this.attendancePercent,
-    this.photoUrl,
   });
 }

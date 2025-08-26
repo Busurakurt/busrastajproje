@@ -1,22 +1,20 @@
-// lib/student_detail_page.dart
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:stajprojem/student.dart';
 import 'package:stajprojem/session.dart';
+import 'data/school_data_service.dart';
 
-/// ---- Devam bilgisi için küçük model (tuple yerine) ----
 class AttendanceInfo {
-  int attended; // katıldığı ders
-  int total; // toplam ders
+  int attended;
+  int total;
   AttendanceInfo({required this.attended, required this.total});
 }
 
-/// ---- In-memory store'lar ----
 class DevelopmentEntry {
   DateTime date;
   String title;
   String note;
-  int? score; // 0–100
+  int? score;
   DevelopmentEntry({
     required this.date,
     required this.title,
@@ -31,12 +29,9 @@ class DevelopmentStore {
       _data[id] ??= <DevelopmentEntry>[];
 }
 
-// ÖğrenciId -> AttendanceInfo
 class AttendanceLessonsStore {
   static final Map<String, AttendanceInfo> _data = {};
-
   static AttendanceInfo? get(String id) => _data[id];
-
   static void set(String id, int attended, int total) {
     if (total < 0) total = 0;
     if (attended < 0) attended = 0;
@@ -50,22 +45,26 @@ class StudentDetailPage extends StatefulWidget {
     super.key,
     required this.student,
     required this.heroTag,
+    required this.service, // <-- GEREKLİ
   });
 
   final Student student;
   final String heroTag;
+  final SchoolDataService service; // <-- GEREKLİ
 
   @override
   State<StudentDetailPage> createState() => _StudentDetailPageState();
 }
 
 class _StudentDetailPageState extends State<StudentDetailPage> {
+  String _parentName = '';
+  String _parentPhone = '';
+  String _parentEmail = '';
   late List<DevelopmentEntry> _devs;
 
-  late int _attended; // katıldığı ders
-  late int _total; // toplam ders
+  late int _attended;
+  late int _total;
 
-  // Renk paleti (Anasayfa ile uyumlu)
   static const _green = Color(0xFF78A76D);
   static const _purple = Color(0xFF7E57C2);
   static const _pageBg = Color(0xFFF6F7FB);
@@ -73,34 +72,95 @@ class _StudentDetailPageState extends State<StudentDetailPage> {
   @override
   void initState() {
     super.initState();
+    _parentName = widget.student.parentName;
+    _parentPhone = widget.student.parentPhone;
+    _parentEmail = widget.student.email;
 
-    // --- Gelişim kayıtlarını al / demo örnek ekle ---
     _devs = DevelopmentStore.forStudent(widget.student.id);
     if (_devs.isEmpty) {
-      _devs.add(
-        DevelopmentEntry(
-          date: DateTime.now(),
-          title: "Fen dersi performansı",
-          note: "Deney raporunu düzgün hazırladı, yönergeleri takip etti.",
-          score: 85,
-        ),
-      );
+      _devs.add(DevelopmentEntry(
+        date: DateTime.now(),
+        title: "Fen dersi performansı",
+        note: "Deney raporunu düzgün hazırladı, yönergeleri takip etti.",
+        score: 85,
+      ));
     }
 
-    // --- Devam bilgisi: varsa store'dan, yoksa yüzdeden approx başlat ---
     final exist = AttendanceLessonsStore.get(widget.student.id);
     if (exist != null) {
       _attended = exist.attended;
       _total = exist.total;
     } else {
-      const defTotal = 100; // ilk kurulum varsayımı
+      const defTotal = 100;
       _attended = (widget.student.attendancePercent * defTotal).round();
       _total = defTotal;
       AttendanceLessonsStore.set(widget.student.id, _attended, _total);
     }
   }
 
-  // --------- Gelişim CRUD ---------
+  Future<void> _editParentContact() async {
+    final isTeacher = context.read<Session>().isTeacher;
+    if (!isTeacher) return;
+
+    final nameCtrl = TextEditingController(text: _parentName);
+    final phoneCtrl = TextEditingController(text: _parentPhone);
+    final mailCtrl = TextEditingController(text: _parentEmail);
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Veli Bilgilerini Düzenle'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+                controller: nameCtrl,
+                decoration: const InputDecoration(labelText: 'Veli Adı')),
+            TextField(
+                controller: phoneCtrl,
+                decoration: const InputDecoration(labelText: 'Telefon')),
+            TextField(
+                controller: mailCtrl,
+                decoration: const InputDecoration(labelText: 'E-posta')),
+          ],
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Vazgeç')),
+          ElevatedButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Kaydet')),
+        ],
+      ),
+    );
+
+    if (ok == true) {
+      try {
+        await widget.service.updateStudentParentContactAndAutolink(
+          studentId: widget.student.id,
+          parentName: nameCtrl.text,
+          parentPhone: phoneCtrl.text,
+          parentEmail: mailCtrl.text,
+        );
+        if (!mounted) return;
+        setState(() {
+          _parentName = nameCtrl.text.trim();
+          _parentPhone = phoneCtrl.text.trim();
+          _parentEmail = mailCtrl.text.trim();
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Veli bilgileri güncellendi')),
+        );
+      } catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Güncellenemedi: $e')),
+        );
+      }
+    }
+  }
+
   Future<void> _addOrEditDev({DevelopmentEntry? editing, int? index}) async {
     final res = await showDialog<DevelopmentEntry>(
       context: context,
@@ -123,7 +183,6 @@ class _StudentDetailPageState extends State<StudentDetailPage> {
         .showSnackBar(const SnackBar(content: Text("Gelişim kaydı silindi.")));
   }
 
-  // --------- Devam düzenleme (yalnız öğretmen) ---------
   void _editAttendance() {
     int tmpTotal = _total;
     int tmpAbsent = (_total - _attended).clamp(0, _total);
@@ -139,16 +198,14 @@ class _StudentDetailPageState extends State<StudentDetailPage> {
           mainAxisSize: MainAxisSize.min,
           children: [
             TextField(
-              controller: totalCtrl,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: "Toplam Ders"),
-            ),
+                controller: totalCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: "Toplam Ders")),
             const SizedBox(height: 8),
             TextField(
-              controller: absentCtrl,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: "Devamsız Ders"),
-            ),
+                controller: absentCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: "Devamsız Ders")),
           ],
         ),
         actions: [
@@ -159,11 +216,9 @@ class _StudentDetailPageState extends State<StudentDetailPage> {
             onPressed: () {
               tmpTotal = int.tryParse(totalCtrl.text) ?? tmpTotal;
               tmpAbsent = int.tryParse(absentCtrl.text) ?? tmpAbsent;
-
               if (tmpTotal < 0) tmpTotal = 0;
               if (tmpAbsent < 0) tmpAbsent = 0;
               if (tmpAbsent > tmpTotal) tmpAbsent = tmpTotal;
-
               setState(() {
                 _total = tmpTotal;
                 _attended = _total - tmpAbsent;
@@ -190,10 +245,8 @@ class _StudentDetailPageState extends State<StudentDetailPage> {
       appBar: AppBar(
         backgroundColor: _green,
         elevation: 0,
-        title: const Text(
-          "Öğrenci Detayı",
-          style: TextStyle(fontWeight: FontWeight.w700),
-        ),
+        title: const Text("Öğrenci Detayı",
+            style: TextStyle(fontWeight: FontWeight.w700)),
         centerTitle: true,
       ),
       floatingActionButton: isTeacher
@@ -207,7 +260,6 @@ class _StudentDetailPageState extends State<StudentDetailPage> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          // Kimlik kartı
           _SoftCard(
             child: ListTile(
               contentPadding:
@@ -218,26 +270,23 @@ class _StudentDetailPageState extends State<StudentDetailPage> {
                   radius: 26,
                   backgroundColor: _green.withOpacity(.2),
                   child: Text(
-                    widget.student.name[0],
+                    widget.student.name.isNotEmpty
+                        ? widget.student.name[0]
+                        : '?',
                     style: const TextStyle(
                         fontSize: 20, fontWeight: FontWeight.bold),
                   ),
                 ),
               ),
-              title: Text(
-                widget.student.name,
-                style:
-                    const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-              ),
+              title: Text(widget.student.name,
+                  style: const TextStyle(
+                      fontSize: 18, fontWeight: FontWeight.w700)),
               subtitle: Text(
-                "${widget.student.className} • No: ${widget.student.studentNo}",
-                style: TextStyle(color: Colors.grey.shade700),
-              ),
+                  "${widget.student.className} • No: ${widget.student.studentNo}",
+                  style: TextStyle(color: Colors.grey.shade700)),
             ),
           ),
           const SizedBox(height: 12),
-
-          // Devam kartı
           _SoftCard(
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -247,9 +296,8 @@ class _StudentDetailPageState extends State<StudentDetailPage> {
                     width: 44,
                     height: 44,
                     decoration: BoxDecoration(
-                      color: _green.withOpacity(.15),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
+                        color: _green.withOpacity(.15),
+                        borderRadius: BorderRadius.circular(12)),
                     child: const Icon(Icons.schedule, color: Colors.black87),
                   ),
                   const SizedBox(width: 12),
@@ -274,10 +322,8 @@ class _StudentDetailPageState extends State<StudentDetailPage> {
                           ),
                         ),
                         const SizedBox(height: 6),
-                        Text(
-                          "%${percent.toStringAsFixed(1)} devam",
-                          style: TextStyle(color: Colors.grey.shade700),
-                        ),
+                        Text("%${percent.toStringAsFixed(1)} devam",
+                            style: TextStyle(color: Colors.grey.shade700)),
                       ],
                     ),
                   ),
@@ -293,34 +339,49 @@ class _StudentDetailPageState extends State<StudentDetailPage> {
             ),
           ),
           const SizedBox(height: 12),
-
-          // İletişim
           _SoftCard(
             child: Column(
               children: [
+                Row(
+                  children: [
+                    const Icon(Icons.family_restroom),
+                    const SizedBox(width: 8),
+                    const Text('İletişim & Veli',
+                        style: TextStyle(fontWeight: FontWeight.w700)),
+                    const Spacer(),
+                    if (context.read<Session>().isTeacher)
+                      IconButton(
+                        tooltip: 'Veli Bilgilerini Düzenle',
+                        icon: const Icon(Icons.edit),
+                        onPressed: _editParentContact,
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 6),
                 ListTile(
                   leading: Icon(Icons.email, color: _purple),
                   title: const Text("E-posta"),
-                  subtitle: Text(widget.student.email),
+                  subtitle: Text(_parentEmail),
                 ),
                 const Divider(height: 0),
                 ListTile(
                   leading: Icon(Icons.person, color: _purple),
                   title: const Text("Veli"),
-                  subtitle: Text(widget.student.parentName),
+                  subtitle: Text(_parentName),
                 ),
                 const Divider(height: 0),
                 ListTile(
                   leading: Icon(Icons.call, color: _purple),
                   title: const Text("Veli Telefon"),
-                  subtitle: Text(widget.student.parentPhone),
+                  subtitle: Text(_parentPhone),
                   trailing: IconButton(
                     icon: const Icon(Icons.copy),
                     color: _purple,
                     onPressed: () {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                            content: Text("Veli telefonu kopyalandı.")),
+                        SnackBar(
+                            content: Text(
+                                "Veli telefonu kopyalandı: $_parentPhone")),
                       );
                     },
                   ),
@@ -329,8 +390,6 @@ class _StudentDetailPageState extends State<StudentDetailPage> {
             ),
           ),
           const SizedBox(height: 12),
-
-          // Öğrenci Gelişimi
           _SoftCard(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
@@ -341,11 +400,9 @@ class _StudentDetailPageState extends State<StudentDetailPage> {
                     children: const [
                       Icon(Icons.trending_up, size: 20),
                       SizedBox(width: 8),
-                      Text(
-                        "Öğrenci Gelişimi",
-                        style: TextStyle(
-                            fontSize: 16, fontWeight: FontWeight.w700),
-                      ),
+                      Text("Öğrenci Gelişimi",
+                          style: TextStyle(
+                              fontSize: 16, fontWeight: FontWeight.w700)),
                     ],
                   ),
                   const SizedBox(height: 10),
@@ -394,11 +451,9 @@ class _StudentDetailPageState extends State<StudentDetailPage> {
                                       border: Border.all(
                                           color: _purple.withOpacity(.4)),
                                     ),
-                                    child: Text(
-                                      "%${d.score}",
-                                      style: const TextStyle(
-                                          fontWeight: FontWeight.w600),
-                                    ),
+                                    child: Text("%${d.score}",
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w600)),
                                   ),
                                 if (isTeacher)
                                   PopupMenuButton<String>(
@@ -433,7 +488,6 @@ class _StudentDetailPageState extends State<StudentDetailPage> {
   }
 }
 
-/// ---- Gelişim girdi dialog'u ----
 class _DevelopmentDialog extends StatefulWidget {
   const _DevelopmentDialog({this.entry});
   final DevelopmentEntry? entry;
@@ -489,11 +543,7 @@ class _DevelopmentDialogState extends State<_DevelopmentDialog> {
     Navigator.pop(
       context,
       DevelopmentEntry(
-        date: _date,
-        title: title,
-        note: note,
-        score: _score?.round(),
-      ),
+          date: _date, title: title, note: note, score: _score?.round()),
     );
   }
 
@@ -505,10 +555,8 @@ class _DevelopmentDialogState extends State<_DevelopmentDialog> {
 
     return AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      title: Text(
-        isEditing ? "Gelişimi Düzenle" : "Gelişim Ekle",
-        style: const TextStyle(fontWeight: FontWeight.w700),
-      ),
+      title: Text(isEditing ? "Gelişimi Düzenle" : "Gelişim Ekle",
+          style: const TextStyle(fontWeight: FontWeight.w700)),
       content: SingleChildScrollView(
         child: Column(
           children: [
@@ -521,9 +569,8 @@ class _DevelopmentDialogState extends State<_DevelopmentDialog> {
                   borderRadius: BorderRadius.circular(12),
                   borderSide: const BorderSide(color: _purple),
                 ),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
+                border:
+                    OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
               ),
             ),
             const SizedBox(height: 10),
@@ -536,9 +583,8 @@ class _DevelopmentDialogState extends State<_DevelopmentDialog> {
                   borderRadius: BorderRadius.circular(12),
                   borderSide: const BorderSide(color: _purple),
                 ),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
+                border:
+                    OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
               ),
               maxLines: 3,
             ),
@@ -571,9 +617,8 @@ class _DevelopmentDialogState extends State<_DevelopmentDialog> {
                   ),
                 ),
                 SizedBox(
-                  width: 44,
-                  child: Center(child: Text("${(_score ?? 80).round()}")),
-                )
+                    width: 44,
+                    child: Center(child: Text("${(_score ?? 80).round()}"))),
               ],
             ),
           ],
@@ -593,11 +638,9 @@ class _DevelopmentDialogState extends State<_DevelopmentDialog> {
   }
 }
 
-/// Küçük yardımcı: yumuşak kart görünümü (tüm kartlarda aynı stil)
 class _SoftCard extends StatelessWidget {
   const _SoftCard({required this.child});
   final Widget child;
-
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -606,10 +649,7 @@ class _SoftCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(20),
         boxShadow: const [
           BoxShadow(
-            color: Color(0x14000000),
-            blurRadius: 16,
-            offset: Offset(0, 8),
-          ),
+              color: Color(0x14000000), blurRadius: 16, offset: Offset(0, 8))
         ],
       ),
       child: child,

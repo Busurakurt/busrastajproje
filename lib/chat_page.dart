@@ -1,19 +1,18 @@
+// lib/chat_page.dart
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:stajprojem/session.dart';
 import 'package:stajprojem/student.dart';
+import 'data/school_data_service.dart';
 
-/// ---- Tema ----
 const Color _kGreen = Color(0xFF78A76D);
 const Color _kPurple = Color(0xFF7E57C2);
 const Color _kPageBg = Color(0xFFF6F7FB);
 
-/// =======================================================
-/// ChatPage: Sohbetler + Veliler
-/// =======================================================
 class ChatPage extends StatefulWidget {
-  const ChatPage({super.key, this.students});
-  final List<Student>? students;
+  const ChatPage({super.key, required this.service, this.students});
+  final SchoolDataService service; // AppShell'den geliyor
+  final List<Student>? students; // Eski demo verisi kalabilir (opsiyonel)
 
   @override
   State<ChatPage> createState() => _ChatPageState();
@@ -24,15 +23,12 @@ class _ChatPageState extends State<ChatPage>
   late TabController _tab;
   late bool _isTeacher;
   late String _currentUserKey; // "TEACHER" | "PARENT:<telefon>"
-  late List<Student> _students;
 
   @override
   void initState() {
     super.initState();
     _tab = TabController(length: 2, vsync: this);
-    _students = widget.students ?? _demoStudents;
 
-    // Rol/kimlik
     final s = context.read<Session>();
     _isTeacher = s.isTeacher;
     final phone = (s.parentPhone ?? "UNKNOWN").trim();
@@ -47,188 +43,218 @@ class _ChatPageState extends State<ChatPage>
 
   @override
   Widget build(BuildContext context) {
-    final guardians = _guardiansFromStudents(_students);
+    // Velileri Firestore'dan dinliyoruz
+    return StreamBuilder<List<ParentContact>>(
+      stream: widget.service.parentsLinkedStream(),
+      builder: (context, parentsSnap) {
+        final guardians = (parentsSnap.data ?? const <ParentContact>[]).toList()
+          ..sort((a, b) => (a.name).compareTo(b.name));
 
-    final Map<String, String> participantLabels = {
-      "TEACHER": "Öğretmen",
-      for (final g in guardians)
-        "PARENT:${g.phone}": "Veli • ${g.name} (${g.studentName})",
-    };
+        // Eski students listesinden de guardian türetmek istersen (opsiyonel fallback)
+        if (guardians.isEmpty && (widget.students?.isNotEmpty ?? false)) {
+          guardians.addAll(_guardiansFromStudents(widget.students!));
+        }
 
-    final myThreads = _ChatStore.forUser(_currentUserKey);
+        // Katılımcı etiketleri
+        final Map<String, String> participantLabels = {
+          "TEACHER": "Öğretmen",
+          for (final g in guardians)
+            "PARENT:${_parentKey(g)}":
+                "Veli • ${g.name}${g.studentName != null && g.studentName!.isNotEmpty ? " (${g.studentName})" : ""}",
+        };
 
-    return Scaffold(
-      backgroundColor: _kPageBg,
-      appBar: AppBar(
-        backgroundColor: _kGreen,
-        elevation: 0,
-        automaticallyImplyLeading: true, // kendi leadingimizi veriyoruz
-        leading: BackButton(
-          color: Colors.white,
-          onPressed: () =>
-              Navigator.maybePop(context), // pop edebiliyorsa geri gider
-        ),
-        // Başlığı sola yasla ve beyaz yap
-        title: const Align(
-          alignment: Alignment.centerLeft,
-          child: Text(
-            "Sohbet",
-            style: TextStyle(
-              color: Colors.white,
-              fontWeight: FontWeight.w700,
+        final myThreads = _ChatStore.forUser(_currentUserKey);
+
+        return Scaffold(
+          backgroundColor: _kPageBg,
+          appBar: AppBar(
+            backgroundColor: _kGreen,
+            elevation: 0,
+            leading: const BackButton(color: Colors.white),
+            title: const Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                "Sohbet",
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
             ),
+            centerTitle: false,
+            bottom: TabBar(
+              controller: _tab,
+              indicatorColor: Colors.white,
+              labelColor: Colors.white,
+              unselectedLabelColor: Colors.white70,
+              tabs: const [
+                Tab(text: "Sohbetler"),
+                Tab(text: "Veliler"),
+              ],
+            ),
+            actions: [
+              if (_isTeacher)
+                IconButton(
+                  tooltip: "Grup Oluştur",
+                  icon: const Icon(Icons.group_add, color: Colors.white),
+                  onPressed: () async {
+                    final created = await showDialog<_Thread>(
+                      context: context,
+                      barrierDismissible: true,
+                      builder: (_) => _CreateGroupDialog(guardians: guardians),
+                    );
+                    if (created != null && mounted) {
+                      setState(() {});
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text("Grup oluşturuldu.")),
+                      );
+                    }
+                  },
+                ),
+            ],
           ),
-        ),
-        centerTitle: false, // sağa yasladığımız için false
-        // TabBar: yazılar da beyaz görünsün
-        bottom: TabBar(
-          controller: _tab,
-          indicatorColor: Colors.white,
-          labelColor: Colors.white,
-          unselectedLabelColor: Colors.white70,
-          tabs: const [
-            Tab(text: "Sohbetler"),
-            Tab(text: "Veliler"),
-          ],
-        ),
-        actions: [
-          if (_isTeacher)
-            IconButton(
-              tooltip: "Grup Oluştur",
-              icon: const Icon(Icons.group_add, color: Colors.white),
-              onPressed: () async {
-                final created = await showDialog<_Thread>(
-                  context: context,
-                  barrierDismissible: true,
-                  builder: (_) => _CreateGroupDialog(guardians: guardians),
-                );
-                if (created != null && mounted) {
-                  setState(() {});
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text("Grup oluşturuldu.")),
-                  );
-                }
-              },
-            ),
-        ],
-      ),
-      body: TabBarView(
-        controller: _tab,
-        children: [
-          // --- Sohbetler ---
-          myThreads.isEmpty
-              ? const _EmptyState(
-                  icon: Icons.forum_outlined,
-                  title: "Henüz sohbet yok",
-                  subtitle:
-                      "Grup oluşturun ya da bir veliyle konuşmaya başlayın.",
+          body: TabBarView(
+            controller: _tab,
+            children: [
+              // --- Sohbetler ---
+              myThreads.isEmpty
+                  ? const _EmptyState(
+                      icon: Icons.forum_outlined,
+                      title: "Henüz sohbet yok",
+                      subtitle:
+                          "Grup oluşturun ya da bir veliyle konuşmaya başlayın.",
+                    )
+                  : ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                      itemCount: myThreads.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 10),
+                      itemBuilder: (_, i) {
+                        final t = myThreads[i];
+                        final String last = t.messages.isNotEmpty
+                            ? (t.messages.last.text ?? "")
+                            : "Mesaj yok";
+                        return _SoftCard(
+                          onTap: () async {
+                            await Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => _ChatRoomPage(
+                                  threadId: t.id,
+                                  title: t.title,
+                                  currentUserKey: _currentUserKey,
+                                  participantLabels: participantLabels,
+                                ),
+                              ),
+                            );
+                            setState(() {}); // geri dönünce tazele
+                          },
+                          child: ListTile(
+                            leading: Container(
+                              width: 44,
+                              height: 44,
+                              decoration: BoxDecoration(
+                                color: _kGreen.withOpacity(.15),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Icon(
+                                  t.isGroup ? Icons.groups : Icons.person,
+                                  color: _kGreen),
+                            ),
+                            title: Text(t.title,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w700)),
+                            subtitle: Text(last,
+                                maxLines: 1, overflow: TextOverflow.ellipsis),
+                            trailing: const Icon(Icons.arrow_forward_ios,
+                                size: 18, color: Colors.grey),
+                          ),
+                        );
+                      },
+                    ),
+
+              // --- Veliler (Firestore) ---
+              if (parentsSnap.connectionState == ConnectionState.waiting)
+                const Center(child: CircularProgressIndicator())
+              else if (guardians.isEmpty)
+                Center(
+                  child: Text(
+                    "Bağlı veli bulunamadı.",
+                    style: TextStyle(color: Colors.grey.shade700),
+                  ),
                 )
-              : ListView.separated(
+              else
+                ListView.separated(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-                  itemCount: myThreads.length,
+                  itemCount: guardians.length,
                   separatorBuilder: (_, __) => const SizedBox(height: 10),
                   itemBuilder: (_, i) {
-                    final t = myThreads[i];
-                    final String last = t.messages.isNotEmpty
-                        ? (t.messages.last.text ?? "")
-                        : "Mesaj yok";
+                    final g = guardians[i];
+                    final parentKey = "PARENT:${_parentKey(g)}";
+                    final title = g.name.isEmpty
+                        ? (g.studentName?.isNotEmpty == true
+                            ? "Veli • ${g.studentName}"
+                            : "Veli")
+                        : "${g.name}${g.studentName != null && g.studentName!.isNotEmpty ? " • ${g.studentName}" : ""}";
+
                     return _SoftCard(
                       onTap: () async {
+                        final dm = _ChatStore.ensureDirect(
+                          "TEACHER",
+                          parentKey,
+                          title,
+                        );
                         await Navigator.push(
                           context,
                           MaterialPageRoute(
                             builder: (_) => _ChatRoomPage(
-                              threadId: t.id,
-                              title: t.title,
+                              threadId: dm.id,
+                              title: dm.title,
                               currentUserKey: _currentUserKey,
                               participantLabels: participantLabels,
                             ),
                           ),
                         );
-                        setState(() {}); // geri dönünce tazele
+                        setState(() {});
                       },
                       child: ListTile(
                         leading: Container(
                           width: 44,
                           height: 44,
                           decoration: BoxDecoration(
-                            color: _kGreen.withOpacity(.15),
+                            color: _kPurple.withOpacity(.12),
                             borderRadius: BorderRadius.circular(12),
                           ),
-                          child: Icon(t.isGroup ? Icons.groups : Icons.person,
-                              color: _kGreen),
+                          child: const Icon(Icons.family_restroom,
+                              color: _kPurple),
                         ),
-                        title: Text(t.title,
-                            style:
-                                const TextStyle(fontWeight: FontWeight.w700)),
-                        subtitle: Text(last,
-                            maxLines: 1, overflow: TextOverflow.ellipsis),
+                        title: Text(
+                          g.name.isEmpty ? "İsimsiz Veli" : g.name,
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        subtitle: Text([
+                          if ((g.studentName ?? "").isNotEmpty) g.studentName!,
+                          if (g.phone.isNotEmpty) g.phone,
+                          if (g.email.isNotEmpty) g.email,
+                        ].join(" • ")),
                         trailing: const Icon(Icons.arrow_forward_ios,
                             size: 18, color: Colors.grey),
                       ),
                     );
                   },
                 ),
-
-          // --- Veliler ---
-          ListView.separated(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-            itemCount: guardians.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 10),
-            itemBuilder: (_, i) {
-              final g = guardians[i];
-              final parentKey = "PARENT:${g.phone}";
-              return _SoftCard(
-                onTap: () async {
-                  final dm = _ChatStore.ensureDirect(
-                    "TEACHER",
-                    parentKey,
-                    "${g.name} • ${g.studentName}",
-                  );
-                  await Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => _ChatRoomPage(
-                        threadId: dm.id,
-                        title: dm.title,
-                        currentUserKey: _currentUserKey,
-                        participantLabels: participantLabels,
-                      ),
-                    ),
-                  );
-                  setState(() {});
-                },
-                child: ListTile(
-                  leading: Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      color: _kPurple.withOpacity(.12),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Icon(Icons.family_restroom, color: _kPurple),
-                  ),
-                  title: Text(g.name,
-                      style: const TextStyle(fontWeight: FontWeight.w700)),
-                  subtitle: Text("${g.studentName} • ${g.phone}"),
-                  trailing: const Icon(Icons.arrow_forward_ios,
-                      size: 18, color: Colors.grey),
-                ),
-              );
-            },
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
 
-/// =======================================================
-/// Grup Oluştur Dialog (öğretmen)
-/// =======================================================
+/* ========================= Grup Oluştur Dialog ========================= */
+
 class _CreateGroupDialog extends StatefulWidget {
   const _CreateGroupDialog({required this.guardians});
-  final List<_Guardian> guardians;
+  final List<ParentContact> guardians;
 
   @override
   State<_CreateGroupDialog> createState() => _CreateGroupDialogState();
@@ -236,7 +262,7 @@ class _CreateGroupDialog extends StatefulWidget {
 
 class _CreateGroupDialogState extends State<_CreateGroupDialog> {
   final TextEditingController _titleCtrl = TextEditingController();
-  final Set<String> _selectedPhones = <String>{};
+  final Set<String> _selectedKeys = <String>{}; // PARENT:<key>
 
   @override
   void dispose() {
@@ -268,19 +294,24 @@ class _CreateGroupDialogState extends State<_CreateGroupDialog> {
               ),
               const SizedBox(height: 6),
               ...widget.guardians.map((g) {
+                final key = "PARENT:${_parentKey(g)}";
+                final sub = [
+                  if ((g.studentName ?? "").isNotEmpty) g.studentName!,
+                  if (g.phone.isNotEmpty) g.phone,
+                ].join(" • ");
                 return CheckboxListTile(
-                  value: _selectedPhones.contains(g.phone),
+                  value: _selectedKeys.contains(key),
                   onChanged: (v) {
                     setState(() {
                       if (v == true) {
-                        _selectedPhones.add(g.phone);
+                        _selectedKeys.add(key);
                       } else {
-                        _selectedPhones.remove(g.phone);
+                        _selectedKeys.remove(key);
                       }
                     });
                   },
-                  title: Text(g.name),
-                  subtitle: Text("${g.studentName} • ${g.phone}"),
+                  title: Text(g.name.isEmpty ? "İsimsiz Veli" : g.name),
+                  subtitle: Text(sub),
                 );
               }),
             ],
@@ -295,34 +326,24 @@ class _CreateGroupDialogState extends State<_CreateGroupDialog> {
           style: ElevatedButton.styleFrom(backgroundColor: _kGreen),
           onPressed: () {
             final title = _titleCtrl.text.trim();
-            final hasTitle = title.isNotEmpty;
-            final parentCount = _selectedPhones.length;
+            final parentCount = _selectedKeys.length;
 
             String? error;
-
-            if (!hasTitle && parentCount < 2) {
-              // İkisi de yoksa
+            if (title.isEmpty && parentCount < 2) {
               error = "Lütfen grup adını girin ve en az iki veli seçin.";
-            } else if (!hasTitle) {
-              // Sadece ad yoksa
+            } else if (title.isEmpty) {
               error = "Lütfen grup adını girin.";
             } else if (parentCount < 2) {
-              // Sadece veli eksikse
               error = "Lütfen en az iki veli seçin.";
             }
 
             if (error != null) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text(error)),
-              );
+              ScaffoldMessenger.of(context)
+                  .showSnackBar(SnackBar(content: Text(error)));
               return;
             }
 
-            // Her şey tamamsa grup oluştur
-            final participants = <String>{
-              "TEACHER",
-              ..._selectedPhones.map((p) => "PARENT:$p"),
-            };
+            final participants = <String>{"TEACHER", ..._selectedKeys};
             final t = _ChatStore.createGroup(
                 title: title, participants: participants);
             Navigator.pop(context, t);
@@ -334,9 +355,8 @@ class _CreateGroupDialogState extends State<_CreateGroupDialog> {
   }
 }
 
-/// =======================================================
-/// Sohbet Odası
-/// =======================================================
+/* ========================= Sohbet Odası ========================= */
+
 class _ChatRoomPage extends StatefulWidget {
   const _ChatRoomPage({
     required this.threadId,
@@ -363,6 +383,67 @@ class _ChatRoomPageState extends State<_ChatRoomPage> {
     super.dispose();
   }
 
+  void _send() {
+    final text = _msgCtrl.text.trim();
+    if (text.isEmpty) return;
+    _ChatStore.sendMessage(
+      widget.threadId,
+      _Message(senderKey: widget.currentUserKey, text: text),
+    );
+    _msgCtrl.clear();
+    setState(() {});
+  }
+
+  Future<void> _showThreadInfo() async {
+    final changed = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => _ThreadInfoPage(
+          threadId: widget.threadId,
+          participantLabels: widget.participantLabels,
+        ),
+      ),
+    );
+    if (changed == true && mounted) {
+      final nt = _ChatStore._threads[widget.threadId];
+      if (nt == null) {
+        Navigator.pop(context);
+      } else {
+        setState(() {});
+      }
+    }
+  }
+
+  Future<void> _clearThisChat() async {
+    final t = _ChatStore._threads[widget.threadId];
+    if (t == null) return;
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text("Sohbeti Temizle"),
+        content: const Text("Bu odadaki tüm mesajlar silinsin mi?"),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text("Vazgeç")),
+          ElevatedButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text("Sil")),
+        ],
+      ),
+    );
+
+    if (ok == true) {
+      setState(() {
+        t.messages.clear(); // sadece bu odanın mesajları
+      });
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text("Sohbet temizlendi")));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = _ChatStore._threads[widget.threadId]!;
@@ -375,27 +456,14 @@ class _ChatRoomPageState extends State<_ChatRoomPage> {
         centerTitle: false,
         actions: [
           IconButton(
+            tooltip: "Sohbeti Temizle",
+            icon: const Icon(Icons.delete_sweep, color: Colors.white),
+            onPressed: _clearThisChat,
+          ),
+          IconButton(
             tooltip: "Sohbet Detayı",
-            icon: const Icon(Icons.info_outline),
-            onPressed: () async {
-              final changed = await Navigator.push<bool>(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => _ThreadInfoPage(
-                    threadId: widget.threadId,
-                    participantLabels: widget.participantLabels,
-                  ),
-                ),
-              );
-              if (changed == true && mounted) {
-                final nt = _ChatStore._threads[widget.threadId];
-                if (nt == null) {
-                  Navigator.pop(context); // silindiyse çık
-                } else {
-                  setState(() {}); // başlık güncellensin
-                }
-              }
-            },
+            icon: const Icon(Icons.info_outline, color: Colors.white),
+            onPressed: _showThreadInfo,
           ),
         ],
       ),
@@ -488,22 +556,10 @@ class _ChatRoomPageState extends State<_ChatRoomPage> {
       ),
     );
   }
-
-  void _send() {
-    final text = _msgCtrl.text.trim();
-    if (text.isEmpty) return;
-    _ChatStore.sendMessage(
-      widget.threadId,
-      _Message(senderKey: widget.currentUserKey, text: text),
-    );
-    _msgCtrl.clear();
-    setState(() {});
-  }
 }
 
-/// =======================================================
-/// Grup Detayı: Katılımcılar • Ad Düzenle • Grubu Sil
-/// =======================================================
+/* ========================= Grup Detayı ========================= */
+
 class _ThreadInfoPage extends StatefulWidget {
   const _ThreadInfoPage({
     required this.threadId,
@@ -518,33 +574,26 @@ class _ThreadInfoPage extends StatefulWidget {
 }
 
 class _ThreadInfoPageState extends State<_ThreadInfoPage> {
-  // Controller state’te tutulmuyor!
-
   Future<void> _rename() async {
     final t = _ChatStore._threads[widget.threadId];
     if (t == null || !t.isGroup) return;
-
-    // Dialog'a özel controller
     final ctrl = TextEditingController(text: t.title);
 
     final String? newName = await showDialog<String>(
       context: context,
-      barrierDismissible: true, // dışarı tıklayınca kapanır
+      barrierDismissible: true,
       builder: (dialogContext) => AlertDialog(
         title: const Text("Grup Adını Düzenle"),
         content: TextField(
           controller: ctrl,
           autofocus: true,
           decoration: const InputDecoration(
-            labelText: "Grup adı",
-            hintText: "Örn: 4/A Veli Grubu",
-          ),
+              labelText: "Grup adı", hintText: "Örn: 4/A Veli Grubu"),
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(null),
-            child: const Text("Vazgeç"),
-          ),
+              onPressed: () => Navigator.of(dialogContext).pop(null),
+              child: const Text("Vazgeç")),
           ElevatedButton(
             onPressed: () {
               final name = ctrl.text.trim();
@@ -556,14 +605,13 @@ class _ThreadInfoPageState extends State<_ThreadInfoPage> {
       ),
     );
 
-    ctrl.dispose(); // güvenle kapat
-
-    if (newName == null) return; // iptal/dışarı tıklandı
+    ctrl.dispose();
+    if (newName == null) return;
     _ChatStore.rename(widget.threadId, newName);
 
     if (!mounted) return;
-    setState(() {}); // sayfadaki başlık güncellensin
-    Navigator.pop(context, true); // önceki ekrana “değişti” sinyali
+    setState(() {});
+    Navigator.pop(context, true);
   }
 
   Future<void> _delete() async {
@@ -573,28 +621,26 @@ class _ThreadInfoPageState extends State<_ThreadInfoPage> {
 
     final ok = await showDialog<bool>(
       context: context,
-      barrierDismissible: true, // dışarı tıklayınca kapanır
+      barrierDismissible: true,
       builder: (dialogContext) => AlertDialog(
         title: const Text("Grubu Sil"),
         content: const Text("Bu sohbeti silmek istediğine emin misin?"),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text("Vazgeç"),
-          ),
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text("Vazgeç")),
           ElevatedButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text("Sil"),
-          ),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text("Sil")),
         ],
       ),
     );
 
-    if (ok != true) return; // iptal/dışarı tıklandı
+    if (ok != true) return;
     _ChatStore.delete(widget.threadId);
 
     if (!mounted) return;
-    Navigator.pop(context, true); // üst ekrana “değişti” sinyali
+    Navigator.pop(context, true);
   }
 
   @override
@@ -676,11 +722,10 @@ class _ThreadInfoPageState extends State<_ThreadInfoPage> {
   }
 }
 
-/// =======================================================
-/// In-memory store + modeller
-/// =======================================================
+/* ========================= In-memory Store ve Modeller ========================= */
+
 class _Message {
-  final String senderKey; // "TEACHER" | "PARENT:<telefon>"
+  final String senderKey; // "TEACHER" | "PARENT:<telefon veya id>"
   final String? text;
   final DateTime time;
   _Message({required this.senderKey, this.text, DateTime? time})
@@ -725,11 +770,10 @@ class _ChatStore {
     final id = "DM:$parentKey";
     if (_threads.containsKey(id)) return _threads[id]!;
     final t = _Thread(
-      id: id,
-      title: title,
-      isGroup: false,
-      participants: {teacherKey, parentKey},
-    );
+        id: id,
+        title: title,
+        isGroup: false,
+        participants: {teacherKey, parentKey});
     _threads[id] = t;
     return t;
   }
@@ -766,64 +810,40 @@ class _ChatStore {
   }
 }
 
-class _Guardian {
-  final String name;
-  final String phone;
-  final String studentName;
-  _Guardian(
-      {required this.name, required this.phone, required this.studentName});
+/* ========================= Yardımcılar ========================= */
+
+// ParentContact -> tekil anahtar (telefon varsa tel, yoksa id)
+String _parentKey(ParentContact p) {
+  final key = p.phone.trim();
+  return key.isNotEmpty
+      ? key
+      : (p.id.trim().isNotEmpty ? p.id.trim() : "UNKNOWN");
 }
 
-List<_Guardian> _guardiansFromStudents(List<Student> students) {
-  final Map<String, _Guardian> map = <String, _Guardian>{};
+// Eski Student listesinden guardian üretmek için opsiyonel fallback
+List<ParentContact> _guardiansFromStudents(List<Student> students) {
+  final Map<String, ParentContact> map = <String, ParentContact>{};
   for (final s in students) {
-    final key = s.parentPhone.trim();
-    if (key.isEmpty) continue;
+    final phone = s.parentPhone.trim();
+    if (phone.isEmpty) continue;
+    final id = "student-${s.id}";
     map.putIfAbsent(
-      key,
-      () => _Guardian(
-          name: s.parentName, phone: s.parentPhone, studentName: s.name),
+      phone,
+      () => ParentContact(
+        id: id,
+        name: s.parentName,
+        phone: phone,
+        email: s.email,
+        studentId: s.id,
+        studentName: s.name,
+      ),
     );
   }
-  final list = map.values.toList()..sort((a, b) => a.name.compareTo(b.name));
-  return list;
+  return map.values.toList();
 }
 
-/// ---- Demo öğrenciler ----
-const List<Student> _demoStudents = [
-  Student(
-    id: "1",
-    name: "Ege Kara",
-    studentNo: "1001",
-    className: "4/A",
-    parentName: "Mert Kara",
-    parentPhone: "0555 111 22 33",
-    email: "ege.kara@okul.edu.tr",
-    attendancePercent: 0.96,
-  ),
-  Student(
-    id: "2",
-    name: "Zeynep Yıldız",
-    studentNo: "1002",
-    className: "4/A",
-    parentName: "Elif Yıldız",
-    parentPhone: "0555 222 33 44",
-    email: "zeynep.yildiz@okul.edu.tr",
-    attendancePercent: 0.91,
-  ),
-  Student(
-    id: "3",
-    name: "Arda Demir",
-    studentNo: "1003",
-    className: "4/A",
-    parentName: "Hakan Demir",
-    parentPhone: "0555 333 44 55",
-    email: "arda.demir@okul.edu.tr",
-    attendancePercent: 0.88,
-  ),
-];
+/* ========================= UI Parçaları ========================= */
 
-/// ==== Boş ekran bileşeni ====
 class _EmptyState extends StatelessWidget {
   const _EmptyState(
       {super.key,
@@ -851,7 +871,6 @@ class _EmptyState extends StatelessWidget {
   }
 }
 
-/// ==== Kart görünümü ====
 class _SoftCard extends StatelessWidget {
   const _SoftCard({super.key, required this.child, this.onTap});
   final Widget child;

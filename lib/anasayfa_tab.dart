@@ -1,12 +1,12 @@
+// lib/anasayfa_tab.dart
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:table_calendar/table_calendar.dart';
 
-import 'package:stajprojem/chat_page.dart';
-import 'package:stajprojem/profil_page.dart';
 import 'package:stajprojem/studentlist_page.dart';
-import 'package:stajprojem/calender_page.dart';
 import 'package:stajprojem/ui/widgets.dart';
+import 'data/school_data_service.dart';
+import 'calender_page.dart';
 
 class MyScrollBehavior extends MaterialScrollBehavior {
   @override
@@ -20,47 +20,25 @@ class MyScrollBehavior extends MaterialScrollBehavior {
 }
 
 class AnasayfaTab extends StatefulWidget {
-  const AnasayfaTab({super.key});
+  const AnasayfaTab({
+    super.key,
+    required this.service,
+    required this.isTeacher,
+  });
+
+  final SchoolDataService service;
+  final bool isTeacher;
 
   @override
   State<AnasayfaTab> createState() => _AnasayfaTabState();
 }
 
 class _AnasayfaTabState extends State<AnasayfaTab> {
-  final bool isTeacher = true; // DEMO
-
-  // ---- Duyurular: kaydırma kontrolü
   final PageController _annPage = PageController();
   int _annIndex = 0;
 
   DateTime _focusedDay = DateTime.now();
   DateTime? _selectedDay;
-  DateTime _dayKey(DateTime d) => DateTime(d.year, d.month, d.day);
-
-  final Map<DateTime, List<String>> _events = {
-    DateTime(2025, 8, 12): [
-      "Perşembe 11:00-12:00 Moleküller dersi",
-      "Defter ve kalem getiriniz"
-    ],
-    DateTime(2025, 8, 15): ["Haftaya deney yapılacak, malzemeleri unutmayın"],
-    DateTime(2025, 8, 20): ["Ödev teslimi: Fotosentez"],
-  };
-
-  // ---- DUYURULAR (tamamen Türkçe)
-  final List<String> announcements = const [
-    "Perşembe günü 11:00-12:00 Moleküller dersi. Defter ve kalem getiriniz.",
-    "Haftaya deney yapılacaktır. Malzemelerinizi unutmayın.",
-    "Ders öncesinde ödevlerin teslim edilmesi zorunludur.",
-    "Cuma günü veli bilgilendirme toplantısı yapılacaktır."
-  ];
-
-  // ---- ÖDEVLER (tamamen Türkçe)
-  final List<Map<String, String>> tasks = const [
-    {"title": "Molekül diyagramları", "due": "Teslim: 10 Nisan"},
-    {"title": "Sindirim sistemi", "due": "Teslim: 10 Nisan"},
-    {"title": "Fotosentez", "due": "Teslim: 15 Nisan"},
-    {"title": "Su döngüsü", "due": "Teslim: 20 Nisan"},
-  ];
 
   @override
   void dispose() {
@@ -68,18 +46,22 @@ class _AnasayfaTabState extends State<AnasayfaTab> {
     super.dispose();
   }
 
+  String _fmt(DateTime? d) {
+    if (d == null) return 'Tarih yok';
+    final dd = d.day.toString().padLeft(2, '0');
+    final mm = d.month.toString().padLeft(2, '0');
+    return '$dd.$mm.${d.year}';
+  }
+
   @override
   Widget build(BuildContext context) {
-    final width = MediaQuery.of(context).size.width;
-
     return Scaffold(
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
           children: [
-            // Üst başlık kartı
             HeaderHeroCard(
-              title: "Grade 4A",
+              title: "Grade ${widget.service.classId}",
               subtitle: "Bilim • Fen • Deney",
               backgroundColor: const Color(0xFF78A76D),
               leadingAvatar: Container(
@@ -88,182 +70,289 @@ class _AnasayfaTabState extends State<AnasayfaTab> {
                 color: Colors.orange.shade300,
                 child: const Icon(Icons.school, size: 36, color: Colors.white),
               ),
-              stats: const [
-                StatPill(icon: Icons.group, text: "28 Öğrenci"),
-                StatPill(icon: Icons.star, text: "5.0 Puan"),
-              ],
+              stats: const [StatPill(icon: Icons.group, text: "Öğrenciler")],
               showBack: false,
               showDots: false,
             ),
             const SizedBox(height: 24),
 
-            // ------------------ DUYURULAR ------------------
+            // -------- DUYURULAR --------
             const Padding(
               padding: EdgeInsets.only(bottom: 8),
-              child: Text(
-                "Duyurular",
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-              ),
+              child: Text("Duyurular",
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
             ),
             SizedBox(
-              height: 140,
+              height: 160,
               child: Stack(
                 alignment: Alignment.bottomCenter,
                 children: [
-                  PageView.builder(
-                    controller: _annPage,
-                    itemCount: announcements.length,
-                    onPageChanged: (i) => setState(() => _annIndex = i),
-                    itemBuilder: (context, i) {
-                      final full = announcements[i];
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 18),
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(20),
-                            boxShadow: const [
-                              BoxShadow(
-                                  color: Color(0x0F000000),
-                                  blurRadius: 16,
-                                  offset: Offset(0, 8))
-                            ],
-                          ),
-                          padding: const EdgeInsets.all(14),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  full,
-                                  maxLines: 3,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                      fontSize: 15, color: Colors.black87),
-                                ),
+                  StreamBuilder<List<String>>(
+                    stream: widget.service.announcementsStream(),
+                    builder: (context, snap) {
+                      if (snap.hasError) {
+                        return Center(child: Text('Hata: ${snap.error}'));
+                      }
+                      if (snap.connectionState == ConnectionState.waiting) {
+                        return const Center(child: CircularProgressIndicator());
+                      }
+                      final list = snap.data ?? const [];
+                      if (list.isEmpty) {
+                        return const Center(child: Text("Duyuru yok."));
+                      }
+                      return PageView.builder(
+                        controller: _annPage,
+                        itemCount: list.length,
+                        onPageChanged: (i) => setState(() => _annIndex = i),
+                        itemBuilder: (context, i) {
+                          final full = list[i];
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 18),
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(20),
+                                boxShadow: const [
+                                  BoxShadow(
+                                    color: Color(0x0F000000),
+                                    blurRadius: 16,
+                                    offset: Offset(0, 8),
+                                  )
+                                ],
                               ),
-                              const SizedBox(width: 10),
-                              Container(
-                                width: 36,
-                                height: 36,
-                                decoration: BoxDecoration(
-                                  color: Colors.green.shade50,
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: const Icon(Icons.campaign,
-                                    size: 20, color: Color(0xFF78A76D)),
+                              padding: const EdgeInsets.all(14),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      full,
+                                      maxLines: 3,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                          fontSize: 15, color: Colors.black87),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Container(
+                                    width: 36,
+                                    height: 36,
+                                    decoration: BoxDecoration(
+                                      color: Colors.green.shade50,
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: const Icon(
+                                      Icons.campaign,
+                                      size: 20,
+                                      color: Color(0xFF78A76D),
+                                    ),
+                                  ),
+                                ],
                               ),
-                            ],
-                          ),
-                        ),
+                            ),
+                          );
+                        },
                       );
                     },
                   ),
-                  // alt nokta göstergesi
                   Positioned(
                     bottom: 4,
-                    child: Row(
-                      children: List.generate(
-                        announcements.length,
-                        (i) => Container(
-                          margin: const EdgeInsets.symmetric(horizontal: 3),
-                          width: 6,
-                          height: 6,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: i == _annIndex
-                                ? const Color(0xFF78A76D)
-                                : Colors.grey.shade400,
+                    child: StreamBuilder<List<String>>(
+                      stream: widget.service.announcementsStream(),
+                      builder: (context, snap) {
+                        final count = (snap.data ?? const []).length;
+                        if (count == 0) return const SizedBox.shrink();
+                        return Row(
+                          children: List.generate(
+                            count,
+                            (i) => Container(
+                              margin: const EdgeInsets.symmetric(horizontal: 3),
+                              width: 6,
+                              height: 6,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: i == _annIndex
+                                    ? const Color(0xFF78A76D)
+                                    : Colors.grey.shade400,
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
+                        );
+                      },
                     ),
                   ),
                 ],
               ),
             ),
-            // -------------- DUYURULAR BİTTİ --------------
+            // -------- DUYURULAR BİTTİ --------
 
             const SizedBox(height: 18),
 
-            // ------------------- ÖDEVLER -------------------
-            const Padding(
-              padding: EdgeInsets.only(bottom: 8),
-              child: Text("Ödevler",
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-            ),
-            SizedBox(
-              height: 150,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 2),
-                itemCount: tasks.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 12),
-                itemBuilder: (_, i) {
-                  final t = tasks[i];
-                  final cardW = width * 0.68;
-                  return SizedBox(
-                    width: cardW,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(20),
-                        boxShadow: const [
-                          BoxShadow(
-                              color: Color(0x14000000),
-                              blurRadius: 16,
-                              offset: Offset(0, 8))
-                        ],
-                      ),
-                      padding: const EdgeInsets.all(14),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Container(
-                                width: 40,
-                                height: 40,
-                                decoration: BoxDecoration(
-                                  color: Colors.green.shade50,
-                                  borderRadius: BorderRadius.circular(12),
+            // -------- ÖDEVLER --------
+            Row(
+              children: [
+                const Text("Ödevler",
+                    style:
+                        TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                const Spacer(),
+                if (widget.isTeacher)
+                  IconButton(
+                    tooltip: 'Ödev Ekle',
+                    icon: const Icon(Icons.add_task),
+                    onPressed: () async {
+                      final title = TextEditingController();
+                      final desc = TextEditingController();
+                      DateTime? due;
+                      final ok = await showDialog<bool>(
+                        context: context,
+                        builder: (_) => StatefulBuilder(
+                          builder: (ctx, setS) => AlertDialog(
+                            title: const Text('Ödev Ekle'),
+                            content: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                TextField(
+                                    controller: title,
+                                    decoration: const InputDecoration(
+                                        labelText: 'Başlık')),
+                                TextField(
+                                    controller: desc,
+                                    decoration: const InputDecoration(
+                                        labelText: 'Açıklama'),
+                                    maxLines: 2),
+                                const SizedBox(height: 8),
+                                Row(
+                                  children: [
+                                    const Icon(Icons.schedule, size: 18),
+                                    const SizedBox(width: 8),
+                                    Text(due == null
+                                        ? 'Teslim tarihi seç'
+                                        : _fmt(due)),
+                                    const Spacer(),
+                                    TextButton(
+                                      onPressed: () async {
+                                        final picked = await showDatePicker(
+                                          context: ctx,
+                                          initialDate: DateTime.now()
+                                              .add(const Duration(days: 1)),
+                                          firstDate: DateTime(2020),
+                                          lastDate: DateTime(2030),
+                                        );
+                                        if (picked != null)
+                                          setS(() => due = picked);
+                                      },
+                                      child: const Text('Tarih Seç'),
+                                    ),
+                                  ],
                                 ),
-                                child: Icon(Icons.menu_book,
-                                    color: Colors.green.shade700),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Text(
-                                  t["title"]!,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 16),
-                                ),
-                              ),
+                              ],
+                            ),
+                            actions: [
+                              TextButton(
+                                  onPressed: () => Navigator.pop(ctx, false),
+                                  child: const Text('Vazgeç')),
+                              ElevatedButton(
+                                  onPressed: () => Navigator.pop(ctx, true),
+                                  child: const Text('Kaydet')),
                             ],
                           ),
-                          const Spacer(),
-                          Text(
-                            t["due"]!,
-                            style: TextStyle(color: Colors.grey.shade700),
-                          ),
-                          const SizedBox(height: 8),
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(6),
-                            child: LinearProgressIndicator(
-                              value: (t["title"]!.length % 10) / 10.0,
-                              minHeight: 8,
-                            ),
-                          ),
-                        ],
+                        ),
+                      );
+                      if (ok == true &&
+                          title.text.trim().isNotEmpty &&
+                          due != null) {
+                        await widget.service.addHomework(
+                          title: title.text.trim(),
+                          description: desc.text.trim(),
+                          dueDate: due!,
+                        );
+                        if (!mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Ödev eklendi')));
+                      }
+                    },
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 160,
+              child: StreamBuilder<List<Homework>>(
+                stream: widget.service.homeworksStream(onlyUpcoming: true),
+                builder: (context, snap) {
+                  if (snap.hasError) {
+                    return Center(child: Text('Hata: ${snap.error}'));
+                  }
+                  if (snap.connectionState == ConnectionState.waiting) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
+                  final items = snap.data ?? const [];
+                  if (items.isEmpty) {
+                    return Center(
+                      child: Text(
+                        "Yaklaşan ödev yok.",
+                        style: TextStyle(color: Colors.grey.shade700),
                       ),
-                    ),
+                    );
+                  }
+                  return ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    itemCount: items.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 12),
+                    itemBuilder: (_, i) {
+                      final hw = items[i];
+                      return Container(
+                        width: 260,
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(16),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0x0F000000),
+                              blurRadius: 12,
+                              offset: Offset(0, 6),
+                            )
+                          ],
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(hw.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w700, fontSize: 16)),
+                            const SizedBox(height: 6),
+                            Text(
+                              hw.description.isEmpty
+                                  ? "Açıklama yok."
+                                  : hw.description,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: Colors.black87),
+                            ),
+                            const Spacer(),
+                            Row(
+                              children: [
+                                const Icon(Icons.schedule, size: 16),
+                                const SizedBox(width: 6),
+                                Text(
+                                  _fmt(hw.dueDate),
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w600),
+                                ),
+                              ],
+                            )
+                          ],
+                        ),
+                      );
+                    },
                   );
                 },
               ),
             ),
-            // ---------------- ÖDEVLER BİTTİ ----------------
+            // -------- ÖDEVLER BİTTİ --------
 
             const SizedBox(height: 18),
 
@@ -273,13 +362,16 @@ class _AnasayfaTabState extends State<AnasayfaTab> {
               child: FilledButton.icon(
                 style: FilledButton.styleFrom(
                   shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16)),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
                 ),
                 icon: const Icon(Icons.people_alt_outlined),
                 label: const Text("Öğrenci Listesine Git"),
                 onPressed: () {
                   Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const StudentListPage()),
+                    MaterialPageRoute(
+                      builder: (_) => StudentListPage(service: widget.service),
+                    ),
                   );
                 },
               ),
@@ -287,12 +379,13 @@ class _AnasayfaTabState extends State<AnasayfaTab> {
 
             const SizedBox(height: 24),
 
-            // Takvim başlık + sağdaki yönlendirme oku
+            // Takvim
             Row(
               children: [
-                const Text("Takvim",
-                    style:
-                        TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                const Text(
+                  "Takvim",
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                ),
                 const Spacer(),
                 IconButton(
                   icon: const Icon(Icons.arrow_forward_ios, size: 18),
@@ -300,9 +393,9 @@ class _AnasayfaTabState extends State<AnasayfaTab> {
                     Navigator.of(context).push(
                       MaterialPageRoute(
                         builder: (_) => CalendarPage(
-                          events: _events,
+                          service: widget.service,
+                          isTeacher: widget.isTeacher,
                           initialSelectedDay: _selectedDay ?? _focusedDay,
-                          isTeacher: isTeacher,
                         ),
                       ),
                     );
@@ -311,8 +404,6 @@ class _AnasayfaTabState extends State<AnasayfaTab> {
               ],
             ),
             const SizedBox(height: 10),
-
-            // Takvim mini görünüm
             Card(
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(24)),
@@ -330,12 +421,13 @@ class _AnasayfaTabState extends State<AnasayfaTab> {
                       _focusedDay = focusedDay;
                     });
                   },
-                  eventLoader: (day) => _events[_dayKey(day)] ?? const [],
                   headerStyle: HeaderStyle(
                     formatButtonVisible: false,
                     titleCentered: true,
                     titleTextStyle: const TextStyle(
-                        fontWeight: FontWeight.w800, fontSize: 18),
+                      fontWeight: FontWeight.w800,
+                      fontSize: 18,
+                    ),
                     leftChevronIcon: const Icon(Icons.chevron_left, size: 24),
                     rightChevronIcon: const Icon(Icons.chevron_right, size: 24),
                   ),
@@ -352,39 +444,7 @@ class _AnasayfaTabState extends State<AnasayfaTab> {
                       color: Colors.orange,
                       shape: BoxShape.circle,
                     ),
-                    markerDecoration: const BoxDecoration(
-                      color: Colors.orange,
-                      shape: BoxShape.circle,
-                    ),
-                    markersMaxCount: 3,
                     outsideDaysVisible: false,
-                  ),
-                  calendarBuilders: CalendarBuilders(
-                    markerBuilder: (context, day, events) {
-                      if (events.isEmpty) return const SizedBox.shrink();
-                      return Align(
-                        alignment: Alignment.bottomCenter,
-                        child: Padding(
-                          padding: const EdgeInsets.only(bottom: 6),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: List.generate(
-                              events.length.clamp(0, 3),
-                              (i) => Container(
-                                margin:
-                                    const EdgeInsets.symmetric(horizontal: 1),
-                                width: 6,
-                                height: 6,
-                                decoration: const BoxDecoration(
-                                  color: Colors.orange,
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      );
-                    },
                   ),
                 ),
               ),
@@ -392,6 +452,67 @@ class _AnasayfaTabState extends State<AnasayfaTab> {
           ],
         ),
       ),
+      floatingActionButton: widget.isTeacher
+          ? FloatingActionButton.extended(
+              icon: const Icon(Icons.add),
+              label: const Text('Duyuru Ekle'),
+              onPressed: () async {
+                final controller = TextEditingController();
+                final text = await showDialog<String>(
+                  context: context,
+                  builder: (_) => AlertDialog(
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    title: const Text('Duyuru Ekle'),
+                    content: TextField(
+                      controller: controller,
+                      autofocus: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Metin',
+                        hintText: 'Örn: Cuma 17:00 veli toplantısı',
+                      ),
+                      maxLines: 3,
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(context),
+                        child: const Text('Vazgeç'),
+                      ),
+                      ElevatedButton(
+                        onPressed: () =>
+                            Navigator.pop(context, controller.text.trim()),
+                        child: const Text('Kaydet'),
+                      ),
+                    ],
+                  ),
+                );
+                controller.dispose();
+                if (text == null) return;
+
+                final cleaned = text.replaceAll(RegExp(r'^"+|"+$'), '').trim();
+                if (cleaned.isEmpty) {
+                  if (!mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Boş metin kaydedilemez')),
+                  );
+                  return;
+                }
+                try {
+                  await widget.service.addAnnouncement(cleaned);
+                  if (!mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Duyuru eklendi')),
+                  );
+                } catch (e) {
+                  if (!mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Kaydedilemedi: $e')),
+                  );
+                }
+              },
+            )
+          : null,
     );
   }
 }

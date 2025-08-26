@@ -7,18 +7,23 @@ class ProfilePage extends StatelessWidget {
   const ProfilePage({super.key});
 
   Future<void> _confirmAndSignOut(BuildContext context) async {
+    final rootCtx = context; // root navigator referansı için yakala
+
     final ok = await showDialog<bool>(
-      context: context,
+      context: rootCtx,
+      useRootNavigator: true,
       builder: (_) => AlertDialog(
         title: const Text('Çıkış yapılsın mı?'),
         content: const Text('Hesabınızdan çıkış yapılacak.'),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () =>
+                Navigator.of(rootCtx, rootNavigator: true).pop(false),
             child: const Text('Vazgeç'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () =>
+                Navigator.of(rootCtx, rootNavigator: true).pop(true),
             child: const Text('Çıkış Yap'),
           ),
         ],
@@ -26,18 +31,16 @@ class ProfilePage extends StatelessWidget {
     );
 
     if (ok == true) {
-      // Küçük bir loading göstergesi
-      showDialog(
-        context: context,
+      // Loading’i kök navigator’a aç (nested nav sorunlarını önler)
+      Get.dialog(
+        const Center(child: CircularProgressIndicator()),
         barrierDismissible: false,
-        builder: (_) => const Center(child: CircularProgressIndicator()),
       );
+
       try {
-        await signOutAndReset(context);
-        // signOutAndReset içinde Get.offAll(() => Wrapper()) çağrıldığı için
-        // loading ve önceki tüm sayfalar otomatik kapanır.
+        await signOutAndReset(
+            context); // içinde loading’i kapatıp Wrapper’a reset atar
       } catch (e) {
-        // Her ihtimale karşı loading'i kapat ve hatayı göster
         if (Get.isDialogOpen ?? false) Get.back();
         Get.snackbar(
           'Hata',

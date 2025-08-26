@@ -1,11 +1,14 @@
+// lib/app_shell.dart
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:stajprojem/chat_page.dart';
 import 'package:stajprojem/profil_page.dart';
 import 'package:stajprojem/anasayfa_tab.dart';
+import 'data/school_data_service.dart';
 
 class AppShell extends StatefulWidget {
-  /// 0 = Chat, 1 = Anasayfa, 2 = Profil
-  const AppShell({super.key, this.initialIndex = 1}); // ← DEFAULT: HOME
+  const AppShell({super.key, this.initialIndex = 1});
   final int initialIndex;
 
   @override
@@ -13,9 +16,7 @@ class AppShell extends StatefulWidget {
 }
 
 class _AppShellState extends State<AppShell> {
-  late int _index; // 0=Chat, 1=Home, 2=Profil
-
-  // Her sekme için ayrı Navigator
+  late int _index;
   final _navigatorKeys = [
     GlobalKey<NavigatorState>(),
     GlobalKey<NavigatorState>(),
@@ -25,9 +26,22 @@ class _AppShellState extends State<AppShell> {
   @override
   void initState() {
     super.initState();
-    // Dışarıdan gelen değeri UYGULA; aralık dışıysa 1 (Home)
-    final i = widget.initialIndex;
-    _index = (i >= 0 && i <= 2) ? i : 1;
+    _index = (widget.initialIndex >= 0 && widget.initialIndex <= 2)
+        ? widget.initialIndex
+        : 1;
+  }
+
+  Future<({String classId, bool isTeacher})> _loadUser() async {
+    final uid = FirebaseAuth.instance.currentUser!.uid;
+    final snap =
+        await FirebaseFirestore.instance.collection('users').doc(uid).get();
+    final data = snap.data() ?? {};
+    final classId = (data['classId'] ?? '') as String;
+    final role = (data['role'] ?? 'teacher') as String;
+    if (classId.isEmpty) {
+      throw Exception('Firestore /users/$uid içinde classId boş.');
+    }
+    return (classId: classId, isTeacher: role == 'teacher');
   }
 
   Future<bool> _onWillPop() async {
@@ -37,27 +51,28 @@ class _AppShellState extends State<AppShell> {
       currentKey.currentState?.pop();
       return false;
     }
-    // Anasayfa dışında isek geri tuşu Anasayfa'ya alsın
     if (_index != 1) {
       setState(() => _index = 1);
       return false;
     }
-    return true; // kökten çık
+    return true;
   }
 
-  Widget _buildTabNavigator(int tabIndex) {
+  Widget _buildTabNavigator(
+      int tabIndex, SchoolDataService service, bool isTeacher) {
     return Offstage(
       offstage: _index != tabIndex,
       child: Navigator(
         key: _navigatorKeys[tabIndex],
-        onGenerateRoute: (settings) {
+        onGenerateRoute: (_) {
           late Widget page;
           switch (tabIndex) {
             case 0:
-              page = const ChatPage();
+              page = ChatPage(service: service);
               break;
             case 1:
-              page = const AnasayfaTab(); // ← HOME
+              page = AnasayfaTab(
+                  service: service, isTeacher: isTeacher); // ⬅️ güncellendi
               break;
             case 2:
             default:
@@ -72,36 +87,50 @@ class _AppShellState extends State<AppShell> {
 
   @override
   Widget build(BuildContext context) {
-    // Extra güvenlik: runtime'da da guard et
     if (_index < 0 || _index > 2) _index = 1;
+    return FutureBuilder<({String classId, bool isTeacher})>(
+      future: _loadUser(),
+      builder: (context, snap) {
+        if (snap.connectionState == ConnectionState.waiting) {
+          return const Scaffold(
+              body: Center(child: CircularProgressIndicator()));
+        }
+        if (!snap.hasData) {
+          return Scaffold(body: Center(child: Text('Hata: ${snap.error}')));
+        }
+        final service = SchoolDataService(classId: snap.data!.classId);
+        final isTeacher = snap.data!.isTeacher;
 
-    return WillPopScope(
-      onWillPop: _onWillPop,
-      child: Scaffold(
-        body: Stack(
-          children: [
-            _buildTabNavigator(0),
-            _buildTabNavigator(1),
-            _buildTabNavigator(2),
-          ],
-        ),
-        bottomNavigationBar: BottomNavigationBar(
-          currentIndex: _index,
-          onTap: (i) {
-            if (i == _index) {
-              _navigatorKeys[i].currentState?.popUntil((r) => r.isFirst);
-            } else {
-              setState(() => _index = i);
-            }
-          },
-          selectedItemColor: Colors.orange,
-          items: const [
-            BottomNavigationBarItem(icon: Icon(Icons.chat), label: 'Chat'),
-            BottomNavigationBarItem(icon: Icon(Icons.home), label: 'Home'),
-            BottomNavigationBarItem(icon: Icon(Icons.person), label: 'Profil'),
-          ],
-        ),
-      ),
+        return WillPopScope(
+          onWillPop: _onWillPop,
+          child: Scaffold(
+            body: Stack(
+              children: [
+                _buildTabNavigator(0, service, isTeacher),
+                _buildTabNavigator(1, service, isTeacher),
+                _buildTabNavigator(2, service, isTeacher),
+              ],
+            ),
+            bottomNavigationBar: BottomNavigationBar(
+              currentIndex: _index,
+              onTap: (i) {
+                if (i == _index) {
+                  _navigatorKeys[i].currentState?.popUntil((r) => r.isFirst);
+                } else {
+                  setState(() => _index = i);
+                }
+              },
+              selectedItemColor: Colors.orange,
+              items: const [
+                BottomNavigationBarItem(icon: Icon(Icons.chat), label: 'Chat'),
+                BottomNavigationBarItem(icon: Icon(Icons.home), label: 'Home'),
+                BottomNavigationBarItem(
+                    icon: Icon(Icons.person), label: 'Profil'),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

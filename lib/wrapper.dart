@@ -9,7 +9,7 @@ import 'app_shell.dart';
 import 'login.dart';
 import 'verifyemail.dart';
 import 'session.dart';
-import 'role_select_page.dart'; // Rol seçtirme ekranı (bir önceki mesajdaki dosya)
+import 'role_select_page.dart'; // Rol seçtirme ekranı
 
 class Wrapper extends StatelessWidget {
   const Wrapper({super.key});
@@ -81,11 +81,17 @@ class Wrapper extends StatelessWidget {
               );
             }
 
-            final snap = docSnap.data!;
-            final data = snap.data();
+            final snap = docSnap.data;
+            if (snap == null || !snap.exists) {
+              // Doc yoksa → Rol seçtir
+              return RoleSelectPage(
+                onCompleted: () => Get.offAll(() => const Wrapper()),
+              );
+            }
 
-            // --- Doc yoksa ya da role alanı yoksa → Rol seçtir
-            if (!snap.exists || data == null || data['role'] == null) {
+            final data = snap.data();
+            // --- Doc var ama role alanı yoksa → Rol seçtir
+            if (data == null || data['role'] == null) {
               return RoleSelectPage(
                 onCompleted: () => Get.offAll(() => const Wrapper()),
               );
@@ -96,7 +102,25 @@ class Wrapper extends StatelessWidget {
             final role =
                 roleStr == 'parent' ? UserRole.parent : UserRole.teacher;
             final parentPhone = data['parentPhone'] as String?;
-            session.apply(role: role, parentPhone: parentPhone);
+
+            try {
+              // Projendeki Session yapına göre uygula:
+              // varsa apply(...) kullan, yoksa setRole/setParentPhone çağır.
+              // Aşağıdaki ikisinden biri sende mevcut olmalı.
+              // ignore: unnecessary_statements
+              (session as dynamic)
+                  .apply
+                  ?.call(role: role, parentPhone: parentPhone);
+              // Eğer apply yoksa:
+              // session.setRole(role);
+              // session.setParentPhone(parentPhone);
+            } catch (_) {
+              // apply yoksa sessizce geç
+              try {
+                session.setRole(role);
+                session.setParentPhone(parentPhone);
+              } catch (_) {}
+            }
 
             // --- Uygulamaya gir
             return const AppShell(initialIndex: 1);

@@ -1,29 +1,22 @@
 import 'package:flutter/material.dart';
-import 'package:stajprojem/student.dart';
+import 'package:stajprojem/student.dart'; // UI Student
 import 'package:stajprojem/student_detail_page.dart';
+import 'data/school_data_service.dart'; // artık alias yok
 
 class StudentListPage extends StatefulWidget {
-  const StudentListPage({super.key});
+  const StudentListPage({super.key, required this.service});
+  final SchoolDataService service;
 
   @override
   State<StudentListPage> createState() => _StudentListPageState();
 }
 
 class _StudentListPageState extends State<StudentListPage> {
-  late List<Student> _all;
-  late List<Student> _filtered;
   String _query = "";
   String _sort = "name_asc";
 
-  @override
-  void initState() {
-    super.initState();
-    _all = _mockStudents;
-    _filtered = List.of(_all);
-  }
-
-  void _applyFilterAndSort() {
-    List<Student> list = _all.where((s) {
+  List<Student> _applyFilterAndSort(List<Student> all) {
+    var list = all.where((s) {
       if (_query.isEmpty) return true;
       final q = _query.toLowerCase();
       return s.name.toLowerCase().contains(q) ||
@@ -45,7 +38,7 @@ class _StudentListPageState extends State<StudentListPage> {
         list.sort((a, b) => b.studentNo.compareTo(a.studentNo));
         break;
     }
-    setState(() => _filtered = list);
+    return list;
   }
 
   @override
@@ -56,18 +49,19 @@ class _StudentListPageState extends State<StudentListPage> {
         elevation: 0,
         centerTitle: true,
         backgroundColor: const Color(0xFF78A76D),
-        title: const Text(
-          "Öğrenci Listesi",
-          style: TextStyle(fontWeight: FontWeight.bold),
+        title: Column(
+          children: [
+            const Text("Öğrenci Listesi",
+                style: TextStyle(fontWeight: FontWeight.bold)),
+            Text("Sınıf: ${widget.service.classId}",
+                style: const TextStyle(fontSize: 12, color: Colors.white70)),
+          ],
         ),
         actions: [
           PopupMenuButton<String>(
             icon: const Icon(Icons.sort),
             initialValue: _sort,
-            onSelected: (v) {
-              _sort = v;
-              _applyFilterAndSort();
-            },
+            onSelected: (v) => setState(() => _sort = v),
             itemBuilder: (_) => const [
               PopupMenuItem(value: "name_asc", child: Text("Ada göre (A→Z)")),
               PopupMenuItem(value: "name_desc", child: Text("Ada göre (Z→A)")),
@@ -93,58 +87,77 @@ class _StudentListPageState extends State<StudentListPage> {
                   borderSide: BorderSide.none,
                 ),
               ),
-              onChanged: (v) {
-                _query = v;
-                _applyFilterAndSort();
-              },
+              onChanged: (v) => setState(() => _query = v),
             ),
           ),
           Expanded(
-            child: ListView.separated(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-              itemCount: _filtered.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 8),
-              itemBuilder: (_, i) {
-                final s = _filtered[i];
-                final heroTag = "student-avatar-${s.id}";
-                return Card(
-                  elevation: 2,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: ListTile(
-                    contentPadding:
-                        const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
-                    leading: Hero(
-                      tag: heroTag,
-                      child: CircleAvatar(
-                        radius: 24,
-                        backgroundColor: Colors.deepPurple.shade200,
-                        child: Text(
-                          s.name[0],
-                          style: const TextStyle(
-                              fontSize: 20, fontWeight: FontWeight.bold),
-                        ),
+            child: StreamBuilder<List<Student>>(
+              stream: widget.service
+                  .studentsStream(), // doğrudan UI Student geliyor
+              builder: (context, snap) {
+                if (snap.hasError) {
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Text('Hata: ${snap.error}',
+                          textAlign: TextAlign.center),
+                    ),
+                  );
+                }
+                if (snap.connectionState == ConnectionState.waiting) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+
+                final all = snap.data ?? const <Student>[];
+                final filtered = _applyFilterAndSort(all);
+
+                if (filtered.isEmpty) {
+                  return const Center(child: Text("Öğrenci yok."));
+                }
+
+                return ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                  itemCount: filtered.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 8),
+                  itemBuilder: (_, i) {
+                    final s = filtered[i];
+                    final heroTag = "student-avatar-${s.id}";
+                    return Card(
+                      elevation: 2,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
                       ),
-                    ),
-                    title: Text(
-                      s.name,
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                    subtitle: Text("${s.className} • No: ${s.studentNo}"),
-                    trailing: const Icon(Icons.arrow_forward_ios, size: 18),
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => StudentDetailPage(
-                            student: s,
-                            heroTag: heroTag,
+                      child: ListTile(
+                        contentPadding: const EdgeInsets.symmetric(
+                            vertical: 8, horizontal: 16),
+                        leading: Hero(
+                          tag: heroTag,
+                          child: CircleAvatar(
+                            radius: 24,
+                            backgroundColor: Colors.deepPurple.shade200,
+                            child: Text(
+                              s.name.isNotEmpty ? s.name[0] : '?',
+                              style: const TextStyle(
+                                  fontSize: 20, fontWeight: FontWeight.bold),
+                            ),
                           ),
                         ),
-                      );
-                    },
-                  ),
+                        title: Text(s.name,
+                            style:
+                                const TextStyle(fontWeight: FontWeight.w600)),
+                        subtitle: Text("${s.className} • No: ${s.studentNo}"),
+                        trailing: const Icon(Icons.arrow_forward_ios, size: 18),
+                        onTap: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => StudentDetailPage(student: s, heroTag: heroTag, service: widget.service),
+                            ),
+                          );
+                        },
+                      ),
+                    );
+                  },
                 );
               },
             ),
@@ -154,47 +167,3 @@ class _StudentListPageState extends State<StudentListPage> {
     );
   }
 }
-
-// Demo veriler
-const List<Student> _mockStudents = [
-  Student(
-    id: "1",
-    name: "Nezir Arslan",
-    studentNo: "1001",
-    className: "4/A",
-    parentName: "Halil Arslan",
-    parentPhone: "0555 111 22 33",
-    email: "nezirarslan@okul.edu.tr",
-    attendancePercent: 0.96,
-  ),
-  Student(
-    id: "2",
-    name: "Büşra Kurt",
-    studentNo: "1002",
-    className: "4/A",
-    parentName: "Nesimi Kurt",
-    parentPhone: "0555 222 33 44",
-    email: "busra.kurt@okul.edu.tr",
-    attendancePercent: 0.91,
-  ),
-  Student(
-    id: "3",
-    name: "Mete Bağrıaçık",
-    studentNo: "1003",
-    className: "4/A",
-    parentName: "Zehra Bağrıaçık",
-    parentPhone: "0555 333 44 55",
-    email: "mete.bagriacik@okul.edu.tr",
-    attendancePercent: 0.88,
-  ),
-  Student(
-    id: "4",
-    name: "Deniz Barlas Arslan",
-    studentNo: "1004",
-    className: "4/A",
-    parentName: "Hamide Arslan",
-    parentPhone: "0555 444 55 66",
-    email: "deniz.barlas@okul.edu.tr",
-    attendancePercent: 0.98,
-  ),
-];
