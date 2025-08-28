@@ -123,7 +123,7 @@ class Wrapper extends StatelessWidget {
             }
 
             // --- Uygulamaya gir
-            return const AppShell(initialIndex: 1);
+            return const AppShell(initialIndex:0);
           },
         );
       },

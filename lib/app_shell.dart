@@ -1,14 +1,24 @@
 // lib/app_shell.dart
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:stajprojem/chat_page.dart';
-import 'package:stajprojem/profil_page.dart';
+import 'package:flutter/material.dart';
 import 'package:stajprojem/anasayfa_tab.dart';
-import 'data/school_data_service.dart';
+import 'package:stajprojem/chat_page.dart';
+import 'package:stajprojem/data/school_data_service.dart';
+import 'package:stajprojem/profil_page.dart';
+
+const _kActive = Color(0xFF78A76D); // yeşil
+const _kInactive = Colors.black45;
+
+/// Record yerine küçük bir model kullanalım
+class _UserInfo {
+  final String classId;
+  final bool isTeacher;
+  const _UserInfo({required this.classId, required this.isTeacher});
+}
 
 class AppShell extends StatefulWidget {
-  const AppShell({super.key, this.initialIndex = 1});
+  const AppShell({super.key, this.initialIndex = 0});
   final int initialIndex;
 
   @override
@@ -17,10 +27,11 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   late int _index;
-  final _navigatorKeys = [
-    GlobalKey<NavigatorState>(),
-    GlobalKey<NavigatorState>(),
-    GlobalKey<NavigatorState>(),
+
+  final _navigatorKeys = <GlobalKey<NavigatorState>>[
+    GlobalKey<NavigatorState>(), // 0: Home
+    GlobalKey<NavigatorState>(), // 1: Chat
+    GlobalKey<NavigatorState>(), // 2: Profile
   ];
 
   @override
@@ -28,34 +39,51 @@ class _AppShellState extends State<AppShell> {
     super.initState();
     _index = (widget.initialIndex >= 0 && widget.initialIndex <= 2)
         ? widget.initialIndex
-        : 1;
+        : 0;
   }
 
-  Future<({String classId, bool isTeacher})> _loadUser() async {
-    final uid = FirebaseAuth.instance.currentUser!.uid;
+  Future<_UserInfo> _loadUser() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      throw Exception('Kullanıcı oturumu yok (currentUser == null).');
+    }
+    final uid = user.uid;
+
     final snap =
         await FirebaseFirestore.instance.collection('users').doc(uid).get();
-    final data = snap.data() ?? {};
-    final classId = (data['classId'] ?? '') as String;
-    final role = (data['role'] ?? 'teacher') as String;
-    if (classId.isEmpty) {
-      throw Exception('Firestore /users/$uid içinde classId boş.');
+    if (!snap.exists) {
+      throw Exception('/users/$uid bulunamadı.');
     }
-    return (classId: classId, isTeacher: role == 'teacher');
+    final data = snap.data() ?? {};
+
+    final classIdAny = data['classId'];
+    final roleAny = data['role'];
+
+    final classId = (classIdAny is String) ? classIdAny.trim() : '';
+    final role = (roleAny is String) ? roleAny.trim() : 'teacher';
+
+    if (classId.isEmpty) {
+      throw Exception('/users/$uid içinde classId boş.');
+    }
+
+    return _UserInfo(classId: classId, isTeacher: role == 'teacher');
   }
 
   Future<bool> _onWillPop() async {
     final currentKey = _navigatorKeys[_index];
     final canPop = currentKey.currentState?.canPop() ?? false;
+
     if (canPop) {
       currentKey.currentState?.pop();
       return false;
     }
-    if (_index != 1) {
-      setState(() => _index = 1);
+
+    // Kökteysek ve seçili sekme Home değilse Home’a dön
+    if (_index != 0) {
+      setState(() => _index = 0);
       return false;
     }
-    return true;
+    return true; // Home kökünde geri: uygulamadan çık
   }
 
   Widget _buildTabNavigator(
@@ -67,14 +95,16 @@ class _AppShellState extends State<AppShell> {
         onGenerateRoute: (_) {
           late Widget page;
           switch (tabIndex) {
-            case 0:
-              page = ChatPage(service: service);
+            case 0: // Anasayfa
+              page = AnasayfaTab(service: service, isTeacher: isTeacher);
               break;
-            case 1:
-              page = AnasayfaTab(
-                  service: service, isTeacher: isTeacher); // ⬅️ güncellendi
+            case 1: // Sohbet
+              page = ChatPage(
+                service: service,
+                onBackToHome: () => setState(() => _index = 0),
+              );
               break;
-            case 2:
+            case 2: // Profil
             default:
               page = const ProfilePage();
               break;
@@ -87,46 +117,88 @@ class _AppShellState extends State<AppShell> {
 
   @override
   Widget build(BuildContext context) {
-    if (_index < 0 || _index > 2) _index = 1;
-    return FutureBuilder<({String classId, bool isTeacher})>(
+    if (_index < 0 || _index > 2) _index = 0;
+
+    return FutureBuilder<_UserInfo>(
       future: _loadUser(),
       builder: (context, snap) {
         if (snap.connectionState == ConnectionState.waiting) {
           return const Scaffold(
-              body: Center(child: CircularProgressIndicator()));
+            backgroundColor: Colors.white,
+            body: Center(child: CircularProgressIndicator()),
+          );
         }
-        if (!snap.hasData) {
-          return Scaffold(body: Center(child: Text('Hata: ${snap.error}')));
+        if (snap.hasError || !snap.hasData) {
+          return Scaffold(
+            backgroundColor: Colors.white,
+            body: Center(
+              child: Text(
+                'Hata: ${snap.error ?? "Bilinmeyen hata"}',
+                textAlign: TextAlign.center,
+              ),
+            ),
+          );
         }
-        final service = SchoolDataService(classId: snap.data!.classId);
-        final isTeacher = snap.data!.isTeacher;
+
+        final userInfo = snap.data!;
+        final service = SchoolDataService(classId: userInfo.classId);
+        final isTeacher = userInfo.isTeacher;
 
         return WillPopScope(
           onWillPop: _onWillPop,
           child: Scaffold(
+            backgroundColor: Colors.white,
             body: Stack(
               children: [
-                _buildTabNavigator(0, service, isTeacher),
-                _buildTabNavigator(1, service, isTeacher),
-                _buildTabNavigator(2, service, isTeacher),
+                _buildTabNavigator(0, service, isTeacher), // Anasayfa
+                _buildTabNavigator(1, service, isTeacher), // Sohbet
+                _buildTabNavigator(2, service, isTeacher), // Profil
               ],
             ),
-            bottomNavigationBar: BottomNavigationBar(
-              currentIndex: _index,
-              onTap: (i) {
-                if (i == _index) {
-                  _navigatorKeys[i].currentState?.popUntil((r) => r.isFirst);
-                } else {
-                  setState(() => _index = i);
-                }
-              },
-              selectedItemColor: Colors.orange,
-              items: const [
-                BottomNavigationBarItem(icon: Icon(Icons.chat), label: 'Chat'),
-                BottomNavigationBarItem(icon: Icon(Icons.home), label: 'Home'),
-                BottomNavigationBarItem(
-                    icon: Icon(Icons.person), label: 'Profil'),
-              ],
+            bottomNavigationBar: Container(
+              decoration: BoxDecoration(
+                color: Colors.white,
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(0.06),
+                    blurRadius: 12,
+                    offset: const Offset(0, -2),
+                  ),
+                ],
+              ),
+              child: BottomNavigationBar(
+                backgroundColor: Colors.white,
+                elevation: 0,
+                type: BottomNavigationBarType.fixed,
+                selectedItemColor: _kActive,
+                unselectedItemColor: _kInactive,
+                showUnselectedLabels: true,
+                currentIndex: _index,
+                onTap: (i) {
+                  if (i == _index) {
+                    _navigatorKeys[i].currentState?.popUntil((r) => r.isFirst);
+                  } else {
+                    setState(() => _index = i);
+                  }
+                },
+                items: const [
+                  BottomNavigationBarItem(
+                    icon: Icon(Icons.home_outlined),
+                    activeIcon: Icon(Icons.home),
+                    label: 'Anasayfa',
+                  ),
+                  BottomNavigationBarItem(
+                    icon: Icon(Icons.chat_bubble_outline),
+                    activeIcon: Icon(Icons.chat_bubble),
+                    label: 'Sohbet',
+                  ),
+                  BottomNavigationBarItem(
+                    icon: Icon(Icons.person_outline),
+                    activeIcon: Icon(Icons.person),
+                    label: 'Profil',
+                  ),
+                ],
+              ),
             ),
           ),
         );
