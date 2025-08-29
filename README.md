@@ -27,3 +27,54 @@ Uygulama üzerinden öğretmenler sınıfa duyuru ve ödev ekleyebilir, veliler 
 - **Provider & GetX:** State management ve uygulama kontrolü  
 - **Material Design:** Arayüz tasarımı
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+##  Ekran Görüntüleri
+
+### Ana Sayfa
+![Ana Sayfa](screenshots/Anasayfa.jpg)
+![Ödev ekle](screenshots/Odev_ekle.jpg)
+![Ödev tamamlandı](screenshots/Odev_tamamlandi.jpg)
+![Duyuru](screenshots/Duyuru_ekle.jpg)
+
+
+### Öğrenci Sayfası
+![Öğrenci listesi](screenshots/ogrenci_listesi.jpg)
+![Öğrenci detay](screenshots/ogrenci_detay.jpg)
+![Gelişim ekleme](screenshots/gelisim_ekleme.jpg)
+![Gelişim düzenleme](screenshots/gelisim_düzenleme.jpg)
+![Veli düzenle](screenshots/veli_düzenle.jpg)
+
+
+### Sohbet Ekranı
+![Sohbet Ekranı](screenshots/Sohbet_veliler.jpg)
+![Sohbet Ekranı](screenshots/grup_olusturma.jpg)
+![Sohbet Ekranı](screenshots/Sohbet_icerigi.jpg)
+
+
+### Takvim Ekranı
+![Takvim detay](screenshots/Takvim_detay.jpg)
+![Etkinlik ekle](screenshots/Etkinlik_ekle.jpg)
+
+### Profil Sayfası
+![Profil](screenshots/Profil.jpg)
+![Profil düzenle](screenshots/Profil_düzenle.jpg)
+
+
+
+
+
+
+
+
