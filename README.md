@@ -1,16 +1,29 @@
-# stajprojem
+#  Staj Projem - Öğretmen Veli Uygulaması
 
-A new Flutter project.
+Bu proje, öğretmenler ve veliler arasında iletişimi kolaylaştırmak amacıyla geliştirilmiş bir mobil uygulamadır.  
+Uygulama üzerinden öğretmenler sınıfa duyuru ve ödev ekleyebilir, veliler bu içerikleri takip edebilir. Ayrıca sohbet alanı sayesinde hızlı ve anlık iletişim sağlanır.  
 
-## Getting Started
+---
 
-This project is a starting point for a Flutter application.
+##  Özellikler
 
-A few resources to get you started if this is your first Flutter project:
+- **Öğretmen & Veli Girişi:** Kullanıcılar rol seçerek sisteme giriş yapabilir. Öğretmenler içerik ekleyebilir, veliler bunları takip edebilir.  
+- **Duyuru Yönetimi:** Öğretmenler sınıfa yönelik duyurular ekleyebilir, veliler bu duyuruları anında görebilir.  
+- **Ödev Takibi:** Öğretmenler ödev ekleyebilir ve düzenleyebilir. Veliler öğrencilerin ödevlerini görüntüleyerek takip edebilir.  
+- **Sınıf Sohbeti:** Öğretmen ve veliler arasında toplu mesajlaşma imkânı sağlayan sohbet alanı bulunur.  
+- **Firebase Authentication:** Güvenli giriş ve kayıt işlemleri için Firebase kimlik doğrulama sistemi kullanılmıştır.  
+- **Cloud Firestore:** Duyuru, ödev ve sohbet verileri Firestore veritabanında saklanır ve gerçek zamanlı olarak senkronize edilir.  
+- **Kullanıcı Dostu Arayüz:** Öğretmen ve velilerin kolayca kullanabileceği, sade ve anlaşılır bir arayüz tasarımı yapılmıştır.  
+- **Tema Desteği:** Uygulama, isteğe bağlı olarak açık ve koyu mod arasında geçiş yapabilmektedir.  
+- **Gerçek Zamanlı Senkronizasyon:** Veriler Firebase üzerinden anlık olarak güncellenir, kullanıcılar sayfayı yenilemeden en son bilgileri görür.  
 
-- [Lab: Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Cookbook: Useful Flutter samples](https://docs.flutter.dev/cookbook)
+---
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+##  Kullanılan Teknolojiler
+
+- **Flutter (Dart):** Mobil uygulama geliştirme için  
+- **Firebase Authentication:** Kullanıcı kimlik doğrulama  
+- **Cloud Firestore:** Verilerin saklanması ve anlık senkronizasyon  
+- **Provider & GetX:** State management ve uygulama kontrolü  
+- **Material Design:** Arayüz tasarımı
+
