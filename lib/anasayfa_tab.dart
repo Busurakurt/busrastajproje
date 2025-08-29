@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:table_calendar/table_calendar.dart';
 
 // Sayfalar
@@ -116,23 +117,67 @@ class _AnasayfaTabState extends State<AnasayfaTab>
               : const ClampingScrollPhysics(),
           slivers: [
             // ==== AppBar (orijinal renkleriyle) ==== //
+            // ==== AppBar (sade & şık, resimsiz) ==== //
+            // ==== AppBar (sade & şık, resimsiz) ==== //
             SliverAppBar(
               pinned: true,
-              expandedHeight: 136,
-              toolbarHeight: 56,
+              stretch: false,
+              toolbarHeight: 68,
               elevation: 0,
               scrolledUnderElevation: 0,
               backgroundColor: Colors.white,
               surfaceTintColor: Colors.white,
-              title: const Text(
-                'Sınıf Paneli',
-                style: TextStyle(
-                  color: Colors.black87,
-                  fontWeight: FontWeight.w600,
-                ),
+              automaticallyImplyLeading: false,
+              centerTitle: false,
+              systemOverlayStyle: SystemUiOverlayStyle.dark,
+              shape: const RoundedRectangleBorder(
+                borderRadius: BorderRadius.vertical(bottom: Radius.circular(16)),
               ),
-              centerTitle: true,
+              title: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    'Sınıf Paneli',
+                    style: TextStyle(
+                      color: Colors.black87,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 20,
+                      letterSpacing: .2,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    'Hoş geldin, $_userName',
+                    style: TextStyle(
+                      color: Colors.black.withOpacity(.55),
+                      fontWeight: FontWeight.w500,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                ],
+              ),
               actions: [
+                // Sınıf rozeti
+                Container(
+                  margin: const EdgeInsets.only(right: 6),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: _kGreen.withOpacity(.10),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: _kGreen.withOpacity(.22)),
+                  ),
+                  child: Text(
+                    'Grade ${widget.service.classId}',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      color: _kGreen,
+                      fontSize: 12.5,
+                      letterSpacing: .2,
+                    ),
+                  ),
+                ),
+
                 if (widget.isTeacher)
                   IconButton(
                     tooltip: 'Duyuru Ekle',
@@ -140,91 +185,12 @@ class _AnasayfaTabState extends State<AnasayfaTab>
                     onPressed: _onAddAnnouncement,
                   ),
               ],
-              flexibleSpace: FlexibleSpaceBar(
-                background: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    ClipPath(
-                      clipper: BottomWaveClipper(),
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          // >>> AppBar görseli: Sen uygun resmi assets'e koy
-                          // Öneri: assets/images/appbar_school.png (sınıf/okul temalı)
-                          Image.asset(
-                            'assets/images/appbar_school.png',
-                            fit: BoxFit.cover,
-                            alignment: Alignment.topCenter,
-                          ),
-                          Container(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                colors: [
-                                  Colors.black.withOpacity(.30),
-                                  Colors.black.withOpacity(.05),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Positioned(
-                      left: _kGutter,
-                      right: _kGutter,
-                      bottom: 12,
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  'Hoş geldin,',
-                                  style: TextStyle(
-                                    color: Colors.white.withOpacity(0.9),
-                                    fontSize: 14,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  _userName,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 20,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(18),
-                              boxShadow: const [_kCardShadow],
-                            ),
-                            child: Text(
-                              'Grade ${widget.service.classId}',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w800,
-                                color: _kGreen,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
+              // İnce alt çizgi
+              bottom: PreferredSize(
+                preferredSize: const Size.fromHeight(1),
+                child: Container(height: 1, color: const Color(0x11000000)),
               ),
             ),
-
             // ==== İçerik ==== //
             SliverToBoxAdapter(
               child: Container(
@@ -277,35 +243,23 @@ class _AnasayfaTabState extends State<AnasayfaTab>
                     const SizedBox(height: _kVSpace + 4),
 
                     // --- ÖDEVLER --- //
-                    Stack(
-                      children: [
-                        const _CenteredSectionTitle(title: 'Ödevler'),
-                        if (widget.isTeacher)
-                          Positioned(
-                            right: 0,
-                            top: -2,
-                            child: Container(
-                              decoration: BoxDecoration(
-                                color: _kGreen,
-                                borderRadius: BorderRadius.circular(12),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: _kGreen.withOpacity(0.25),
-                                    blurRadius: 8,
-                                    offset: const Offset(0, 3),
-                                  ),
-                                ],
-                              ),
-                              child: IconButton(
-                                icon: const Icon(Icons.add_task, color: Colors.white, size: 20),
-                                tooltip: 'Ödev Ekle',
-                                onPressed: _onAddHomework,
-                                padding: const EdgeInsets.all(8),
-                                constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
-                              ),
-                            ),
+                    _CenteredSectionTitle(
+                      title: 'Ödevler',
+                      trailing: widget.isTeacher
+                          ? SizedBox(
+                        height: 36,
+                        child: FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: _kGreen,
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                           ),
-                      ],
+                          icon: const Icon(Icons.add_task, color: Colors.white, size: 18),
+                          label: const Text('Ekle', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                          onPressed: _onAddHomework,
+                        ),
+                      )
+                          : null,
                     ),
                     const SizedBox(height: 8),
                     SizedBox(
@@ -683,16 +637,21 @@ class _CenteredSectionTitle extends StatelessWidget {
   const _CenteredSectionTitle({required this.title, this.trailing});
   final String title;
   final Widget? trailing;
+
   @override
   Widget build(BuildContext context) {
     return Stack(
       alignment: Alignment.center,
       children: [
-        const SizedBox(height: 24),
+        const SizedBox(height: 40), // <<< 24 -> 40
         Center(
           child: Text(
             title,
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: Color(0xFF2C3E50)),
+            style: const TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFF2C3E50),
+            ),
           ),
         ),
         if (trailing != null) Positioned(right: 0, child: trailing!),
@@ -700,6 +659,7 @@ class _CenteredSectionTitle extends StatelessWidget {
     );
   }
 }
+
 
 // Loading kartı
 class _LoadingCard extends StatelessWidget {
