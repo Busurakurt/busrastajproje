@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:stajprojem/anasayfa_tab.dart';
+import 'package:stajprojem/brain_games.dart';
 import 'package:stajprojem/chat_page.dart';
 import 'package:stajprojem/data/school_data_service.dart';
 import 'package:stajprojem/profil_page.dart';
@@ -10,7 +11,6 @@ import 'package:stajprojem/profil_page.dart';
 const _kActive = Color(0xFF78A76D); // yeşil
 const _kInactive = Colors.black45;
 
-/// Record yerine küçük bir model kullanalım
 class _UserInfo {
   final String classId;
   final bool isTeacher;
@@ -29,42 +29,39 @@ class _AppShellState extends State<AppShell> {
   late int _index;
 
   final _navigatorKeys = <GlobalKey<NavigatorState>>[
-    GlobalKey<NavigatorState>(), // 0: Home
-    GlobalKey<NavigatorState>(), // 1: Chat
-    GlobalKey<NavigatorState>(), // 2: Profile
+    GlobalKey<NavigatorState>(), // 0: Anasayfa
+    GlobalKey<NavigatorState>(), // 1: Zeka Oyunları
+    GlobalKey<NavigatorState>(), // 2: Sohbet
+    GlobalKey<NavigatorState>(), // 3: Profil
   ];
 
   @override
   void initState() {
     super.initState();
-    _index = (widget.initialIndex >= 0 && widget.initialIndex <= 2)
+    _index = (widget.initialIndex >= 0 && widget.initialIndex <= 3)
         ? widget.initialIndex
         : 0;
   }
 
   Future<_UserInfo> _loadUser() async {
     final user = FirebaseAuth.instance.currentUser;
-    if (user == null) {
-      throw Exception('Kullanıcı oturumu yok (currentUser == null).');
-    }
+    if (user == null) throw Exception('Kullanıcı oturumu yok.');
     final uid = user.uid;
 
-    final snap =
-        await FirebaseFirestore.instance.collection('users').doc(uid).get();
-    if (!snap.exists) {
-      throw Exception('/users/$uid bulunamadı.');
-    }
+    final snap = await FirebaseFirestore.instance
+        .collection('users')
+        .doc(uid)
+        .get();
+    if (!snap.exists) throw Exception('/users/$uid bulunamadı.');
     final data = snap.data() ?? {};
 
-    final classIdAny = data['classId'];
-    final roleAny = data['role'];
-
-    final classId = (classIdAny is String) ? classIdAny.trim() : '';
-    final role = (roleAny is String) ? roleAny.trim() : 'teacher';
-
-    if (classId.isEmpty) {
-      throw Exception('/users/$uid içinde classId boş.');
-    }
+    final classId = (data['classId'] is String)
+        ? (data['classId'] as String).trim()
+        : '';
+    final role = (data['role'] is String)
+        ? (data['role'] as String).trim()
+        : 'teacher';
+    if (classId.isEmpty) throw Exception('/users/$uid içinde classId boş.');
 
     return _UserInfo(classId: classId, isTeacher: role == 'teacher');
   }
@@ -77,17 +74,18 @@ class _AppShellState extends State<AppShell> {
       currentKey.currentState?.pop();
       return false;
     }
-
-    // Kökteysek ve seçili sekme Home değilse Home’a dön
     if (_index != 0) {
       setState(() => _index = 0);
       return false;
     }
-    return true; // Home kökünde geri: uygulamadan çık
+    return true;
   }
 
   Widget _buildTabNavigator(
-      int tabIndex, SchoolDataService service, bool isTeacher) {
+    int tabIndex,
+    SchoolDataService service,
+    bool isTeacher,
+  ) {
     return Offstage(
       offstage: _index != tabIndex,
       child: Navigator(
@@ -98,13 +96,16 @@ class _AppShellState extends State<AppShell> {
             case 0: // Anasayfa
               page = AnasayfaTab(service: service, isTeacher: isTeacher);
               break;
-            case 1: // Sohbet
+            case 1: // Zeka Oyunları  👈
+              page = const BrainGamesPage();
+              break;
+            case 2: // Sohbet
               page = ChatPage(
                 service: service,
                 onBackToHome: () => setState(() => _index = 0),
               );
               break;
-            case 2: // Profil
+            case 3: // Profil
             default:
               page = const ProfilePage();
               break;
@@ -117,7 +118,7 @@ class _AppShellState extends State<AppShell> {
 
   @override
   Widget build(BuildContext context) {
-    if (_index < 0 || _index > 2) _index = 0;
+    if (_index < 0 || _index > 3) _index = 0;
 
     return FutureBuilder<_UserInfo>(
       future: _loadUser(),
@@ -151,8 +152,9 @@ class _AppShellState extends State<AppShell> {
             body: Stack(
               children: [
                 _buildTabNavigator(0, service, isTeacher), // Anasayfa
-                _buildTabNavigator(1, service, isTeacher), // Sohbet
-                _buildTabNavigator(2, service, isTeacher), // Profil
+                _buildTabNavigator(1, service, isTeacher), // Zeka Oyunları
+                _buildTabNavigator(2, service, isTeacher), // Sohbet
+                _buildTabNavigator(3, service, isTeacher), // Profil
               ],
             ),
             bottomNavigationBar: Container(
@@ -186,6 +188,11 @@ class _AppShellState extends State<AppShell> {
                     icon: Icon(Icons.home_outlined),
                     activeIcon: Icon(Icons.home),
                     label: 'Anasayfa',
+                  ),
+                  BottomNavigationBarItem(
+                    icon: Icon(Icons.extension_outlined),
+                    activeIcon: Icon(Icons.extension),
+                    label: 'Zeka Oyunları',
                   ),
                   BottomNavigationBarItem(
                     icon: Icon(Icons.chat_bubble_outline),
